@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>BM m7 fixture</title>
+<style>body{font:16px sans-serif;margin:40px} button,input{font-size:16px;margin:6px 0;display:block}</style>
+<h1>M7</h1>
+<button id="inc" style="width:200px;height:60px">计数 +1</button>
+<input id="box" placeholder="输入框" style="width:300px">
+<button id="later-nav">1.5 秒后自己跳转</button>
+<button id="later-alert">1 秒后弹 alert</button>
+<a id="dl" href="/download">下载文件</a>
+<div>点击数 <span id="n">0</span> · 按键数 <span id="k">0</span></div>
+<iframe id="fr" src="m7-frame.html" style="width:300px;height:100px;border:1px solid #999"></iframe>
+<script>
+let n = 0, k = 0;
+inc.onclick = () => { n++; document.getElementById('n').textContent = n; };
+box.addEventListener('keydown', () => { k++; document.getElementById('k').textContent = k; });
+document.getElementById('later-nav').onclick = () => setTimeout(() => { location.href = 'form.html?after-m7'; }, 1500);
+document.getElementById('later-alert').onclick = () => setTimeout(() => alert('m7 迟到的对话框'), 1000);
+</script>

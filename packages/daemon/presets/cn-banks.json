@@ -1,0 +1,66 @@
+{
+ "name": "cn-banks",
+ "description": "Mainland China online banking",
+ "rules": [
+  {
+   "pattern": "*.icbc.com.cn",
+   "policy": "read_only",
+   "note": "工商银行"
+  },
+  {
+   "pattern": "*.ccb.com",
+   "policy": "read_only",
+   "note": "建设银行"
+  },
+  {
+   "pattern": "*.abchina.com",
+   "policy": "read_only",
+   "note": "农业银行"
+  },
+  {
+   "pattern": "*.boc.cn",
+   "policy": "read_only",
+   "note": "中国银行"
+  },
+  {
+   "pattern": "*.cmbchina.com",
+   "policy": "read_only",
+   "note": "招商银行"
+  },
+  {
+   "pattern": "*.bankcomm.com",
+   "policy": "read_only",
+   "note": "交通银行"
+  },
+  {
+   "pattern": "*.spdb.com.cn",
+   "policy": "read_only",
+   "note": "浦发银行"
+  },
+  {
+   "pattern": "*.citicbank.com",
+   "policy": "read_only",
+   "note": "中信银行"
+  },
+  {
+   "pattern": "*.cmbc.com.cn",
+   "policy": "read_only",
+   "note": "民生银行"
+  },
+  {
+   "pattern": "*.pingan.com",
+   "policy": "read_only",
+   "note": "平安(集团主域, 银行 / 保险 / 证券共用, 范围偏宽)"
+  },
+  {
+   "pattern": "*.cib.com.cn",
+   "policy": "read_only",
+   "note": "兴业银行"
+  },
+  {
+   "pattern": "*.cebbank.com",
+   "policy": "read_only",
+   "note": "光大银行"
+  }
+ ]
+}

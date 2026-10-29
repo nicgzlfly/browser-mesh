@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser Mesh · 远程支援</title>
+<style>
+  :root { --bg: #fff; --fg: #1c1c1c; --mute: #777; --line: #e5e5e5; --red: #c92a2a; --ok: #2b8a3e; --warn: #e0a800; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c1c1c; --fg: #eee; --mute: #999; --line: #333; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  .wrap { padding: 16px; } h1 { font-size: 16px; margin: 0 0 12px; }
+  .mute { color: var(--mute); font-size: 12px; } .err { color: var(--red); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  input { width: 100%; box-sizing: border-box; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; padding: 7px 14px; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
+  button.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+  .big { font: 700 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 6px; margin: 8px 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; }
+  .ask { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn) inset; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  ul { list-style: none; padding: 0; margin: 0; max-height: 180px; overflow: auto; } li { font-size: 12px; padding: 3px 0; border-top: 1px solid var(--line); word-break: break-all; }
+</style>
+<div class="wrap">
+  <h1>远程支援</h1>
+  <div id="body"></div>
+  <div class="card"><b>记录</b><ul id="log"></ul></div>
+</div>
+<script src="support-page.js"></script>

@@ -1,0 +1,21 @@
+{
+ "name": "cn-payments",
+ "description": "Mainland China payment services",
+ "rules": [
+  {
+   "pattern": "*.alipay.com",
+   "policy": "read_only",
+   "note": "支付宝"
+  },
+  {
+   "pattern": "*.tenpay.com",
+   "policy": "read_only",
+   "note": "财付通"
+  },
+  {
+   "pattern": "pay.weixin.qq.com",
+   "policy": "read_only",
+   "note": "微信支付收银台"
+  }
+ ]
+}

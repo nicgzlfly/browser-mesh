@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Chrome 扩展 manifest 的 key 是 RSA 公钥(SPKI), 每个 CRX 都带, 按设计公开; 私钥 *.pem 已 gitignore"
+regexTarget = "line"
+regexes = ['''"key":\s*"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA''']

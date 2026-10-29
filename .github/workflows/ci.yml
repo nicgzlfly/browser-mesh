@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npm run check:tools-doc
+        if: runner.os != 'macOS'
+      - name: Windows platform unit tests (external operations mocked)
+        if: runner.os == 'Windows'
+        run: node --test --test-name-pattern=win32 packages/daemon/platform.test.mjs
+      - name: Parse generated PowerShell without executing it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP 'browser-mesh-ps-syntax'
+          node e2e/win/dump-ps.mjs $env:GITHUB_WORKSPACE $outDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $scripts = @(Get-ChildItem -LiteralPath $outDir -Filter '*.ps1')
+          if ($scripts.Count -eq 0) { throw 'No generated PowerShell scripts to check' }
+          $bad = 0
+          foreach ($file in $scripts) {
+            $tokens = $null
+            $parseErrors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count) {
+              $bad++
+              Write-Output "$($file.Name): $($parseErrors.Message -join '; ')"
+            } else { Write-Output "$($file.Name): syntax OK" }
+          }
+          if ($bad) { exit 1 }
+
+  linux-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install disposable desktop test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth zenity xclip xdotool imagemagick dbus-x11 fonts-noto-cjk
+      - name: Linux host under Xvfb (fake browser, no Chrome)
+        env:
+          BM_E2E_ALLOW_PS: '1'
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24' dbus-run-session -- node e2e/linux/host.mjs
+
+  windows-ui:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Windows UI helper logic tests
+        working-directory: packages/ui-helper/windows
+        run: dotnet run --project Tests/Tests.csproj -c Release
+      - name: Locate runner-provided Chrome
+        shell: pwsh
+        run: |
+          $candidates = @(
+            $env:CHROME_PATH,
+            (Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Google/Chrome/Application/chrome.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Google/Chrome/Application/chrome.exe')
+          )
+          $chrome = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+          if (-not $chrome) { throw 'Runner-provided Chrome not found' }
+          "CHROME_PATH=$chrome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Output "Chrome: $chrome"
+      - name: Windows UI helper and Chrome permission end-to-end test
+        env:
+          BM_E2E_OUT: ${{ runner.temp }}/bm-ui
+        run: node e2e/windows/ui-helper.mjs
+      - name: Upload Windows UI diagnostics (including failures)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-diagnostics
+          path: ${{ runner.temp }}/bm-ui
+          if-no-files-found: warn
+          retention-days: 7

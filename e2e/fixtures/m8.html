@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>BM m8 fixture</title>
+<h1>M8 上传</h1>
+<label>单个 <input type="file" id="f1"></label>
+<label>多个 <input type="file" id="f2" multiple></label>
+<input type="file" id="f3" style="display:none">
+<button id="pick">选择文件(按钮弹框)</button>
+<button id="nothing">什么都不做</button>
+<a id="dl" href="/download">下载文本</a> <a id="dlbin" href="/download.bin">下载二进制</a>
+<pre id="out"></pre>
+<script>
+window.got = {}; window.clicks = 0; document.addEventListener("click", (e) => { window.clicks++; window.lastClick = (e.isTrusted ? "trusted " : "") + (e.target.id || e.target.tagName); }, true);
+for (const id of ['f1', 'f2', 'f3']) document.getElementById(id).addEventListener('change', async (e) => {
+  window.got[id] = await Promise.all([...e.target.files].map(async (f) => ({ name: f.name, size: f.size, type: f.type, text: await f.text() })));
+  out.textContent = JSON.stringify(window.got);
+});
+pick.onclick = () => f3.click();
+</script>

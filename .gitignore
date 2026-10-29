@@ -1,0 +1,12 @@
+.dev-profile/
+node_modules/
+*.db
+dist/
+spikes/key.pem
+spikes/run/
+*.pem
+.dev-tasks/
+packages/extension/lib/protocol.mjs
+packages/extension/lib/e2e.mjs
+.dev-run/
+e2e/runs/

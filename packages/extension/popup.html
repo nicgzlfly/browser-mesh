@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { --bg: #fff; --fg: #1c1c1c; --mute: #777; --line: #e5e5e5; --red: #c92a2a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c1c1c; --fg: #eee; --mute: #999; --line: #333; } }
+  body { margin: 0; width: 320px; background: var(--bg); color: var(--fg); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  .wrap { padding: 12px 14px; }
+  h1 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .pill { font-size: 11px; padding: 1px 8px; border-radius: 99px; color: #fff; background: #888; }
+  .pill.on { background: #2b8a3e; } .pill.ai { background: #e0a800; } .pill.stop { background: var(--red); }
+  .mute { color: var(--mute); }
+  ul { list-style: none; padding: 0; margin: 6px 0 10px; } li { padding: 4px 0; border-top: 1px solid var(--line); word-break: break-all; }
+  .tag { font-size: 11px; padding: 0 5px; border-radius: 4px; background: #f5c400; color: #1c1c1c; margin-right: 4px; }
+  .tag.paused { background: #f08c00; }
+  section { margin-top: 10px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; padding: 4px 10px; }
+  #estop { width: 100%; margin-top: 6px; padding: 9px; border: 0; background: var(--red); color: #fff; font-weight: 700; font-size: 14px; }
+  #estop:disabled { opacity: .5; cursor: default; }
+  #req li { display: flex; flex-direction: column; gap: 4px; } #req .acts { display: flex; gap: 6px; }
+</style>
+<div class="wrap">
+  <h1>Browser Mesh <span id="pill" class="pill">…</span></h1>
+  <div id="status" class="mute"></div>
+  <section id="reqbox" hidden><b>待审批的授权申请</b><ul id="req"></ul></section>
+  <section><b>受控 tab</b><ul id="tabs"></ul></section>
+  <section id="guardbox" hidden><b>防干扰</b>
+    <label style="display:block;margin-top:4px"><input type="radio" name="guard" value="yield"> 让位 —— 我一动鼠标键盘, agent 就暂停</label>
+    <label style="display:block"><input type="radio" name="guard" value="lock"> 锁定 —— 被控页面挡住我的点击和按键(无人值守用)</label>
+    <div class="mute">授权里单独指定的优先; 改动从 agent 下一次操作起生效。锁定时页面右下角有「接管」可以随时拿回。</div>
+  </section>
+  <button id="support" style="width:100%;margin-bottom:6px">远程支援（请别人帮我）…</button>
+  <button id="estop">断开全部（急停）</button>
+  <div class="mute" style="margin-top:6px">急停会断开所有控制并暂停全部授权，需要在本机执行 <code>cli.mjs resume</code> 才能恢复。</div>
+</div>
+<script src="popup.js"></script>

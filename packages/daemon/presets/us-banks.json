@@ -1,0 +1,46 @@
+{
+ "name": "us-banks",
+ "description": "US online banking (largest retail banks)",
+ "rules": [
+  {
+   "pattern": "*.chase.com",
+   "policy": "read_only",
+   "note": "Chase"
+  },
+  {
+   "pattern": "*.bankofamerica.com",
+   "policy": "read_only",
+   "note": "Bank of America"
+  },
+  {
+   "pattern": "*.wellsfargo.com",
+   "policy": "read_only",
+   "note": "Wells Fargo"
+  },
+  {
+   "pattern": "*.citi.com",
+   "policy": "read_only",
+   "note": "Citi"
+  },
+  {
+   "pattern": "*.citibank.com",
+   "policy": "read_only",
+   "note": "Citibank(Citi 的另一个域名)"
+  },
+  {
+   "pattern": "*.usbank.com",
+   "policy": "read_only",
+   "note": "U.S. Bank"
+  },
+  {
+   "pattern": "*.capitalone.com",
+   "policy": "read_only",
+   "note": "Capital One"
+  },
+  {
+   "pattern": "*.pnc.com",
+   "policy": "read_only",
+   "note": "PNC"
+  }
+ ]
+}

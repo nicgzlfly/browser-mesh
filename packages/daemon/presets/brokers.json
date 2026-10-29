@@ -1,0 +1,86 @@
+{
+ "name": "brokers",
+ "description": "Brokerage and investment accounts (common US, international and Hong Kong brokers)",
+ "rules": [
+  {
+   "pattern": "*.schwab.com",
+   "policy": "read_only",
+   "note": "Charles Schwab"
+  },
+  {
+   "pattern": "*.fidelity.com",
+   "policy": "read_only",
+   "note": "Fidelity"
+  },
+  {
+   "pattern": "*.vanguard.com",
+   "policy": "read_only",
+   "note": "Vanguard"
+  },
+  {
+   "pattern": "*.etrade.com",
+   "policy": "read_only",
+   "note": "E*TRADE"
+  },
+  {
+   "pattern": "*.merrilledge.com",
+   "policy": "read_only",
+   "note": "Merrill Edge"
+  },
+  {
+   "pattern": "*.robinhood.com",
+   "policy": "read_only",
+   "note": "Robinhood"
+  },
+  {
+   "pattern": "*.webull.com",
+   "policy": "read_only",
+   "note": "Webull"
+  },
+  {
+   "pattern": "*.firstrade.com",
+   "policy": "read_only",
+   "note": "Firstrade"
+  },
+  {
+   "pattern": "*.public.com",
+   "policy": "read_only",
+   "note": "Public"
+  },
+  {
+   "pattern": "*.interactivebrokers.com",
+   "policy": "read_only",
+   "note": "Interactive Brokers(盈透)"
+  },
+  {
+   "pattern": "*.etoro.com",
+   "policy": "read_only",
+   "note": "eToro"
+  },
+  {
+   "pattern": "*.trading212.com",
+   "policy": "read_only",
+   "note": "Trading 212"
+  },
+  {
+   "pattern": "*.hl.co.uk",
+   "policy": "read_only",
+   "note": "Hargreaves Lansdown"
+  },
+  {
+   "pattern": "*.itiger.com",
+   "policy": "read_only",
+   "note": "Tiger Brokers(老虎证券)"
+  },
+  {
+   "pattern": "*.futunn.com",
+   "policy": "read_only",
+   "note": "Futu(富途牛牛)"
+  },
+  {
+   "pattern": "*.moomoo.com",
+   "policy": "read_only",
+   "note": "moomoo(富途海外版)"
+  }
+ ]
+}

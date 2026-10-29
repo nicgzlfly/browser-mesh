@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BM nameless fixture</title>
+<!-- 仿 DuckDuckGo: 输入框和按钮在 a11y 树里没有可访问名称 -->
+<form onsubmit="event.preventDefault()">
+  <input id="a" name="q" type="text">
+  <input id="b" placeholder="搜索内容">
+  <input id="c" value="预填值">
+  <input id="d" data-x="1">
+  <button id="e" name="go"><svg width="16" height="16"><circle cx="8" cy="8" r="6"/></svg></button>
+  <button id="f" type="submit"><svg width="16" height="16"><rect width="12" height="12"/></svg></button>
+  <input id="g" type="submit" value="提交表单">
+  <button id="h" aria-label="有名字的按钮">x</button>
+</form>

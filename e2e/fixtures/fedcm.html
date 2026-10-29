@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>BM fedcm fixture</title>
+<button id="go">用 IdP 登录</button><pre id="out">未登录</pre>
+<script>
+go.onclick = async () => {
+  try {
+    const c = await navigator.credentials.get({ identity: { providers: [{ configURL: 'http://localhost:47898/fedcm.json', clientId: 'rp-e2e' }] }, ...(/required/.test(location.search) ? { mediation: 'required' } : {}) });
+    out.textContent = 'TOKEN ' + c.token;
+  } catch (e) { out.textContent = 'ERR ' + e.name + ': ' + e.message; }
+};
+</script>

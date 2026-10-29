@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>BM login fixture</title>
+<h1>登录(测试页, 假账号)</h1>
+<form action="/login-done" method="post">
+  <label>用户名 <input name="username" id="u" autocomplete="username"></label>
+  <label>密码 <input name="password" id="p" type="password" autocomplete="current-password"></label>
+  <button id="go" type="submit">登录</button>
+</form>
+<script>window.keys = []; for (const t of ['keydown', 'keyup', 'input', 'change']) addEventListener(t, (e) => keys.push([t, e.key ?? '', e.code ?? '', e.isTrusted, e.target.id, e.inputType ?? '']), true);</script>

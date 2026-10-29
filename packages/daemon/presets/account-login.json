@@ -1,0 +1,26 @@
+{
+ "name": "account-login",
+ "description": "Account sign-in pages (makes the agent unable to sign in for you)",
+ "rules": [
+  {
+   "pattern": "accounts.google.com",
+   "policy": "read_only",
+   "note": "Google 登录页"
+  },
+  {
+   "pattern": "account.live.com",
+   "policy": "read_only",
+   "note": "Microsoft 账号(消费版)"
+  },
+  {
+   "pattern": "login.microsoftonline.com",
+   "policy": "read_only",
+   "note": "Microsoft 工作 / 学校账号"
+  },
+  {
+   "pattern": "appleid.apple.com",
+   "policy": "read_only",
+   "note": "Apple ID"
+  }
+ ]
+}
