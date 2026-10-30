@@ -9,7 +9,9 @@ async function render() {
   else if (s.stopped) { pill.textContent = '已急停'; pill.className = 'pill stop'; }
   else if (s.tabs.length) { pill.textContent = '控制中'; pill.className = 'pill ai'; }
   else { pill.textContent = '已连接'; pill.className = 'pill on'; }
-  $('status').textContent = s.connected ? (s.stopped ? `急停中: ${s.stoppedBy || ''}` : 'daemon 已连接') : 'daemon 未连接(没有 agent 能控制这个浏览器)';
+  const why = { missing: '本机没装 Browser Mesh', broken: '本机程序启动失败', waiting: 'daemon 没在运行' }[s.link?.state];
+  $('status').textContent = s.connected ? (s.stopped ? `急停中: ${s.stoppedBy || ''}` : 'daemon 已连接') : `daemon 未连接${why ? `: ${why}` : ''}(没有 agent 能控制这个浏览器)`;
+  $('onboard').hidden = s.connected;
   $('tabs').innerHTML = s.tabs.length
     ? s.tabs.map((t) => `<li><span class="tag ${t.paused ? 'paused' : ''}">${t.paused ? '已暂停' : '受控'}</span>${esc(t.title)}<div class="mute">${esc(t.url)}</div></li>`).join('')
     : '<li class="mute">无</li>';
@@ -36,5 +38,6 @@ document.addEventListener('change', async (e) => {
   if (e.target.name === 'guard') { await chrome.runtime.sendMessage({ type: 'popup_guard', mode: e.target.value }); render(); }
 });
 $('support').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'support_open' }));
+$('onboard').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'onboarding_open' }));
 render();
 setInterval(render, 1500);

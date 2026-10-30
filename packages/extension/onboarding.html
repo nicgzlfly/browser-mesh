@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser Mesh · 安装引导</title>
+<style>
+  :root { --bg: #fff; --fg: #1c1c1c; --mute: #777; --line: #e5e5e5; --red: #c92a2a; --ok: #2b8a3e; --warn: #e0a800; --code: #f5f5f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c1c1c; --fg: #eee; --mute: #999; --line: #333; --code: #262626; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 0 0 8px; }
+  .mute { color: var(--mute); font-size: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin: 14px 0; }
+  .state { display: flex; gap: 10px; align-items: center; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); flex: none; }
+  .ok .dot { background: var(--ok); } .bad .dot { background: var(--red); }
+  pre { margin: 0; padding: 10px 12px; background: var(--code); border-radius: 6px; overflow-x: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+  .cmd { position: relative; margin: 8px 0; } .cmd button { position: absolute; top: 6px; right: 6px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: inherit; padding: 5px 12px; }
+  ul.check { margin: 6px 0 0; padding-left: 20px; } ul.check li { margin: 3px 0; }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); padding: 1px 4px; border-radius: 4px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+</style>
+<div class="wrap">
+  <h1>Browser Mesh 安装引导</h1>
+  <div class="mute">扩展本身不能让 agent 控制浏览器: agent 连的是本机的 daemon, daemon 再通过这个扩展操作浏览器。扩展也不能替你安装程序, 下面给出命令, 请自己在终端里运行。</div>
+
+  <div class="card" id="statecard"><div class="state"><span class="dot"></span><span id="state">正在检测…</span></div><div id="statehelp" class="mute"></div></div>
+
+  <div id="install">
+    <div class="card">
+      <h2>1. 先确认</h2>
+      <ul class="check" id="checks"></ul>
+    </div>
+    <div class="card">
+      <h2>2. 运行安装命令 <span class="mute" id="osname"></span></h2>
+      <div class="mute">已经有 browser-mesh 目录(你加载扩展的那个)的话, 在那个目录里从 <code>npm ci</code> 开始运行即可。</div>
+      <div class="cmd"><pre id="cmd"></pre><button data-copy="cmd">复制</button></div>
+      <div class="mute" id="cmdnote"></div>
+    </div>
+    <div class="card">
+      <h2>3. 回到这里</h2>
+      <div class="mute">本页每秒检测一次, 安装完成、daemon 连上后会自动显示下一步。</div>
+    </div>
+  </div>
+
+  <div id="done" hidden>
+    <div class="card">
+      <h2>下一步: 把 Browser Mesh 交给你的 agent</h2>
+      <div class="mute">在 browser-mesh 目录里运行(以 Claude Code 为例):</div>
+      <div class="cmd"><pre id="mcp"></pre><button data-copy="mcp">复制</button></div>
+      <div class="mute">本机 agent 默认有一条 <code>read</code> + <code>act</code> 授权; 需要更多权限时 agent 会申请, 你在扩展弹出页里批准, 再在本机确认框里确认。查看状态: <code>node packages/daemon/cli.mjs status</code> 或 <a href="http://127.0.0.1:47801/status" target="_blank">127.0.0.1:47801/status</a>。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>只是要接受别人的远程支援?</h2>
+    <div class="mute">那不需要安装 daemon: 被支援的一方只装扩展就够。</div>
+    <div class="row" style="margin-top:8px"><button id="support">打开远程支援…</button><label class="mute"><input type="checkbox" id="dismiss"> 以后不要自动打开本页</label></div>
+  </div>
+</div>
+<script src="onboarding.js"></script>

@@ -96,7 +96,7 @@ expect('正常本机名字照常可用', code(await S.req({ op: 'tool', name: 't
 await S.req({ op: 'revoke', target: g.result.grant_id, reason: 'e2e', by: 'e2e' });
 
 console.log('== B3 急停: 在途调用派发前二次检查');
-await S.req({ op: 'tool', name: 'tab_new', args: { url: 'http://127.0.0.1:47899/form.html' }, controller: 'e2e-b3' });
+await S.req({ op: 'tool', name: 'tab_new', args: { url: 'http://127.0.0.1:47899/plain.html' }, controller: 'e2e-b3' });
 const hook = await S.req({ op: 'test_hooks', targetDelayMs: 1500 });
 expect('测试钩子可用(只在隔离测试 daemon)', hook.ok, code(hook));
 const p = S.req({ op: 'tool', name: 'evaluate', args: { expression: "document.title = 'B3-HIT'" }, controller: 'e2e-b3' });

@@ -1,26 +1,86 @@
 # Architecture
 
+```mermaid
+flowchart LR
+  agent["agent (Claude Code, …)"]
+  cli["cli.mjs"]
+  subgraph daemon_box["daemon.mjs — one per host"]
+    direction TB
+    entry["entry points<br/>ctl socket · MCP HTTP 127.0.0.1:47801 · peer port"]
+    gate["every call: 🛑 estop → 🔑 authz.mjs (grant, scope, session, schedule) → 🌐 site policy → write lock"]
+    audit["📝 audit.mjs — SQLite"]
+    confirm["✋ confirm.mjs → platform/*.mjs<br/>macOS dialog · Windows Hello · zenity / kdialog"]
+    browsers["browsers.mjs — dedicated profiles"]
+    peer["peer.mjs — Tailscale peers"]
+    support["support.mjs + relay — remote support"]
+    ui["ui.mjs → UI helper (AX / UIA)"]
+  end
+  subgraph chrome["Chrome (everyday or dedicated profile)"]
+    sw["extension sw.js / tools.js<br/>chrome.debugger"]
+    overlay["overlay.js — frame, cursor, yield / lock"]
+    popup["popup.html — status, approvals, emergency stop"]
+  end
+  stub["nm-stub.mjs — one per Chrome, spawned by Chrome<br/>drops frames ≥ 1 MB"]
+  agent -- "MCP stdio → mcp-stdio.mjs" --> entry
+  cli --> entry
+  entry --> gate --> stub
+  stub <--> sw
+  sw --- overlay
+  gate --> audit
+  entry -- "raising privileges" --> confirm
+  gate --> ui
+  browsers -. "--remote-debugging-pipe" .-> chrome
+  entry --- peer
+  entry --- support
 ```
- agent (Claude Code, …)                                          Chrome
-   │ MCP stdio                                                      │  MV3 extension
-   ▼                                                                │  ├ sw.js / tools.js — tool implementations on chrome.debugger (CDP)
- mcp-stdio.mjs ──┐                                                  │  ├ overlay.js — yellow frame, virtual cursor, yield detection (closed Shadow DOM)
-                 │ ctl.sock                                         │  └ popup.html — status, emergency stop, approvals
- cli.mjs ────────┤                                                  │  connectNative
-                 ▼                                                  ▼
- MCP HTTP ──► daemon.mjs ◄──────────── ext.sock ──────────── nm-stub.mjs (one per Chrome, spawned by Chrome)
- 127.0.0.1    (LaunchAgent)                                  └ forwards frames, drops ≥1 MB frames
-              ├ authz.mjs — grants, scopes, site rules, requests
-              ├ confirm.mjs — native confirmation dialog
-              ├ audit.mjs — SQLite audit log
-              ├ browsers.mjs — dedicated profiles over --remote-debugging-pipe
-              └ peer.mjs — Tailscale lookup, peer port <Tailscale IP>:47800 ◄──► other devices' daemons
-                                                                   ◄─── client/mesh-client.mjs (controller only, any OS)
+
+### One tool call
+
+```mermaid
+sequenceDiagram
+  participant A as agent
+  participant D as daemon
+  participant E as extension
+  participant P as page
+  A->>D: tool call (MCP)
+  D->>D: 🛑 emergency stop?
+  D->>E: _target: which tab, which URL?
+  E-->>D: tab id + URL (from the browser, not the page)
+  D->>D: 🔑 grant · scope · session · schedule, 🌐 site policy, write lock
+  D->>D: caller still connected? stop still lifted? (else nothing is dispatched)
+  D->>E: dispatch
+  E->>P: CDP over chrome.debugger
+  P-->>E: result
+  E-->>D: result (+ events, page text marked untrusted)
+  D->>D: 📝 audit (typed text and passwords as length only)
+  D-->>A: result
+  Note over D: Raising privileges (grants, lifting a stop, relaxing a site rule)<br/>goes through ✋ confirmation on the host instead
+```
+
+### Across devices and remote support
+
+```mermaid
+flowchart LR
+  subgraph B["controlling device"]
+    ag["agent"] --> mc["mesh-client.mjs<br/>(or a full install)"]
+  end
+  subgraph H["host"]
+    pr["peer.mjs on Tailscale IP :47800"] --> wh["tailscale whois → device StableID"]
+    wh --> j{"first time?"}
+    j -- yes --> cf["✋ host confirms the device"]
+    j -- no --> g["🔑 grants for tailnet:&lt;device&gt;:&lt;agent&gt;"]
+    cf --> g --> ch["same tool path as local calls"]
+  end
+  mc -- "Tailscale" --> pr
+  subgraph S["remote support"]
+    hd["helper's daemon"] -- "wss, E2E (X25519 + AES-GCM)" --> rl["relay on the helper's computer<br/>opened on demand, ciphertext only"]
+    ex["supported person's extension<br/>✋ 6-digit check code · Allow · time limit · Stop"] -- "wss, E2E" --> rl
+  end
 ```
 
 ## Components
 
-**Daemon** (`packages/daemon/daemon.mjs`) — long-running, managed by a LaunchAgent. Listens on two Unix sockets in `$BM_HOME/run/` (`ext.sock` for browsers, `ctl.sock` for the stdio MCP proxy and the CLI) and on `127.0.0.1:47801` (Streamable HTTP MCP + status page). Every tool call from any entry point goes through one function: emergency-stop check → look up the target tab's URL → authorization (scope, validity, session, site rules) → forward to the browser → audit.
+**Daemon** (`packages/daemon/daemon.mjs`) — long-running, managed by a LaunchAgent (macOS), a `systemd --user` unit (Linux) or a logon task (Windows). Listens on two local channels — Unix sockets in `$BM_HOME/run/`, named pipes on Windows (`ext` for browsers, `ctl` for the stdio MCP proxy and the CLI) and on `127.0.0.1:47801` (Streamable HTTP MCP + status page). Every tool call from any entry point goes through one function: emergency-stop check → look up the target tab's URL → authorization (scope, validity, session, site rules) → forward to the browser → audit.
 
 **Native Messaging stub** (`nm-stub.mjs`) — Chrome spawns one per `connectNative` call and ties its lifetime to the browser. The stub only shuttles length-prefixed frames between Chrome's stdio and `ext.sock`, reports its parent PID (the Chrome main process, used to tell browsers apart), and refuses to forward frames of 1 MB or more (Chrome would drop the port and kill the host). If the daemon goes away the stub exits and the extension reconnects a second later with a fresh one.
 
@@ -66,7 +126,7 @@ Write tools (scope `act`) take a per-tab write lock for the calling controller *
 
 ## Events
 
-Navigation completing on its own (a redirect, a delayed `location` change), a JavaScript dialog opening and a download finishing are pushed to the controller that holds — or last used — the tab, unless that controller is now denied the site. A download is attributed to a controlled tab by its referrer (or the tab written to in the last 10 s); downloads that cannot be attributed are not reported. Events caused by the agent's own call are not repeated, because its result already says so. A stdio session receives them immediately as MCP `notifications/message`; since clients do not always surface notifications to the model, any event not yet delivered is also appended to that controller's next tool result under `[浏览器事件 N 条 …]`. HTTP callers (stateless) get only the appended form. Event kind, tab and explanation come from Browser Mesh; everything the page supplied is in a separate `page` field (control characters stripped, length-capped, JSON-encoded) under a note that it is untrusted and not an instruction.
+Navigation completing on its own (a redirect, a delayed `location` change), a JavaScript dialog opening and a download finishing are pushed to the controller that holds — or last used — the tab, unless that controller is now denied the site. A download is attributed to a controlled tab only when that tab's own debugger session reports it starting (`Page.downloadWillBegin`) within 30 s of an agent action there and the user has not taken over; downloads that cannot be attributed this way are not reported. Events caused by the agent's own call are not repeated, because its result already says so. A stdio session receives them immediately as MCP `notifications/message`; since clients do not always surface notifications to the model, any event not yet delivered is also appended to that controller's next tool result under `[浏览器事件 N 条 …]`. HTTP callers (stateless) get only the appended form. Event kind, tab and explanation come from Browser Mesh; everything the page supplied is in a separate `page` field (control characters stripped, length-capped, JSON-encoded) under a note that it is untrusted and not an instruction.
 
 ## Batch
 

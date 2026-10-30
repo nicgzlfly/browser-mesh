@@ -113,18 +113,23 @@ export default function win32({ env, home, exists = fs.existsSync, runSync = (bi
     uninstall: (label) => [['schtasks', ['/End', '/TN', taskName(label)]], ['schtasks', ['/Delete', '/TN', taskName(label), '/F']]],
   };
   // 停掉登录任务起的进程。schtasks /End 只结束任务顶层的 conhost, 经 .cmd 包装起的 node / 助手不跟着退(Windows 真机实测),
-  // 所以再按包装文件精确找: 命令行里有这个 .cmd 的 cmd.exe, 和它的直接子进程。不带 /T: daemon 拉起的专用 Chrome 不受影响
+  // 所以再按包装文件精确找: 进程名是 cmd.exe、/c 后面的脚本参数规范化后正好等于这个 .cmd, 加它的直接子进程。
+  // 结束前逐个重查父进程和启动时间, 和快照一致才结束(PID 可能已被复用)。不带 /T: daemon 拉起的专用 Chrome 不受影响
+  const winNorm = (p) => String(p).replace(/\//g, '\\').toLowerCase();
+  const cmdScript = (args) => { const m = String(args).match(/\s\/c\s+(.*)$/i); return m ? m[1].trim().replace(/^"(.*)"$/, '$1') : null; };
   const stopTask = (label, wrapper) => {
     try { runSync('schtasks', ['/End', '/TN', taskName(label)]); } catch {}
     let rows = [];
     try {
-      rows = psSync('Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.CommandLine)" }')
-        .split(/\r?\n/).map((l) => l.split('\t')).filter(([p, pp, , a]) => /^\d+$/.test(p) && /^\d+$/.test(pp) && a).map(([p, pp, name, a]) => ({ pid: Number(p), ppid: Number(pp), name, args: a }));
+      rows = psSync('Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$(if ($_.CreationDate) { $_.CreationDate.Ticks })`t$($_.CommandLine)" }')
+        .split(/\r?\n/).map((l) => l.split('\t')).filter(([p, pp, , , a]) => /^\d+$/.test(p) && /^\d+$/.test(pp) && a).map(([p, pp, name, born, a]) => ({ pid: Number(p), ppid: Number(pp), name, born, args: a }));
     } catch {}
-    const w = wrapper.toLowerCase();
-    const cmds = new Set(rows.filter((r) => /^cmd\.exe$/i.test(r.name) && r.args.toLowerCase().includes(w)).map((r) => r.pid)); // 认进程名: conhost 的命令行里也带着 cmd.exe /c 包装路径
+    const w = winNorm(wrapper);
+    const cmds = new Set(rows.filter((r) => /^cmd\.exe$/i.test(r.name) && winNorm(cmdScript(r.args) ?? '') === w).map((r) => r.pid));
+    const same = (r) => { try { const [pp, born] = psSync(`$p = Get-CimInstance Win32_Process -Filter "ProcessId=${r.pid}"; if ($p) { "$($p.ParentProcessId)\`t$(if ($p.CreationDate) { $p.CreationDate.Ticks })" }`).split('\t'); return Number(pp) === r.ppid && born === r.born; } catch { return false; } };
     const killed = [];
     for (const r of [...rows.filter((r) => cmds.has(r.ppid)), ...rows.filter((r) => cmds.has(r.pid))]) {
+      if (!same(r)) continue;
       try { runSync('taskkill', ['/PID', String(r.pid), '/F']); killed.push(r.pid); } catch {}
     }
     return killed;

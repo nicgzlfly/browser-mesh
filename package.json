@@ -1,6 +1,6 @@
 {
   "name": "browser-mesh",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Let AI agents drive a real Chrome through MCP — with grants, site policies, an emergency stop and human confirmation.",
   "keywords": [
     "mcp",
@@ -26,13 +26,13 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test packages/daemon/authz.test.mjs packages/daemon/m5.test.mjs packages/daemon/review.test.mjs packages/daemon/review-m6.test.mjs packages/daemon/review-m7.test.mjs packages/daemon/review-fixes-64ce4b0.test.mjs packages/daemon/platform.test.mjs packages/daemon/ui.test.mjs packages/protocol/e2e.test.mjs packages/protocol/version.test.mjs packages/relay/relay.test.mjs",
+    "test": "node --test packages/daemon/authz.test.mjs packages/daemon/m5.test.mjs packages/daemon/review.test.mjs packages/daemon/review-m6.test.mjs packages/daemon/review-m7.test.mjs packages/daemon/review-fixes-64ce4b0.test.mjs packages/daemon/review-v010.test.mjs packages/daemon/platform.test.mjs packages/daemon/ui.test.mjs packages/protocol/e2e.test.mjs packages/protocol/version.test.mjs packages/relay/relay.test.mjs",
     "gen:tools-doc": "node scripts/gen-tools-doc.mjs",
     "check:tools-doc": "node scripts/gen-tools-doc.mjs --check && node --test scripts/gen-tools-doc.test.mjs",
     "client": "node packages/client/mesh-client.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   }
 }

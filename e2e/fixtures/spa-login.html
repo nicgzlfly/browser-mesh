@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>BM spa login fixture</title>
+<h1>单页应用登录(测试页, 假账号)</h1>
+<p>一开始没有密码框; 点按钮后同一个文档里才出现登录表单(模拟单页应用)。</p>
+<button id="show" onclick="document.getElementById('slot').innerHTML = '<form><label>用户名 <input name=username id=u autocomplete=username></label> <label>密码 <input name=password id=p type=password autocomplete=current-password></label></form>'">显示登录表单</button>
+<div id="slot"></div>

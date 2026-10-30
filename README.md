@@ -1,10 +1,71 @@
 # Browser Mesh
 
-Let AI agents drive a real Chrome — your everyday profile or a dedicated one — through MCP, with a visible control overlay, scoped grants, site policies, an emergency stop, and human confirmation for anything that raises privileges.
+**Computer use for the browser:** AI agents work in a real Chrome — the one you are signed in to, or a separate one — with every site and permission under your control.
 
 [中文说明](README.zh-CN.md)
 
-> **Status:** early (0.1.0). Hosts a browser on macOS, Linux and Windows (Windows is a preview: the core host path has run on one real Windows laptop) — see the table below and [docs/install.md](docs/install.md#windows). Cross-device control works over Tailscale ([docs/networking.md](docs/networking.md)); it has been tested with two instances on one machine and with a Mac controlling a Windows host. Any device can also control a host's browser with just the [controller client](docs/networking.md#controlling-from-windows--linux). The in-browser UI and the messages returned to agents are currently in Chinese; English localization is planned.
+1. **Browser-level computer use.** Agents do not just read and click page content: they also handle Chrome's own interface — the "Save password?" bubble, site permission prompts, downloads, HTTP sign-in dialogs and the account chooser — in your everyday, signed-in Chrome. Because it is only the browser, the control is finer than general computer use: grants per site and per scope, a person confirms anything that raises privileges, one-click emergency stop, a local audit log, and saved passwords that agents can use but never read.
+2. **A browser mesh across your devices.** An agent on any device in your Tailscale network can drive the browser on another. Each device is identified by `tailscale whois`, grants are per device, and the host's owner approves a device the first time it connects.
+3. **Remote help, shown step by step.** Help someone who installs only the extension: an end-to-end encrypted relay opens on your computer only for the session, they watch everything, confirm the risky steps themselves, and the session has a time limit.
+
+> **Status:** early (0.1.1). Hosts a browser on macOS, Linux and Windows (Windows is a preview: the core host path has run on one real Windows laptop) — see the table below and [docs/install.md](docs/install.md#windows). Cross-device control works over Tailscale ([docs/networking.md](docs/networking.md)); it has been tested with two instances on one machine and with a Mac controlling a Windows host. Any device can also control a host's browser with just the [controller client](docs/networking.md#controlling-from-windows--linux). The in-browser UI and the messages returned to agents are currently in Chinese; English localization is planned.
+
+## How it works
+
+**① On one computer.** Every tool call passes the same checks in the daemon before anything reaches the browser; anything that raises privileges also needs a person to confirm on the host — an agent cannot answer that prompt.
+
+```mermaid
+flowchart LR
+  agent["AI agent<br/>Claude Code, Codex, …"]
+  subgraph host["Host computer"]
+    daemon["daemon<br/>🛑 emergency stop<br/>🔑 grant and scope<br/>🌐 site policy<br/>📝 audit log"]
+    confirm["✋ human confirmation<br/>macOS dialog · Windows Hello · zenity / kdialog"]
+    helper["UI helper (optional)<br/>Chrome's own bubbles and prompts"]
+    stub["native messaging host"]
+    subgraph chrome["Chrome"]
+      ext["Browser Mesh extension<br/>chrome.debugger"]
+      tabs["your tabs"]
+    end
+  end
+  agent -- "MCP: stdio, or HTTP on 127.0.0.1" --> daemon
+  daemon <--> stub <--> ext --> tabs
+  daemon -- "raising privileges" --> confirm
+  daemon --> helper -.-> chrome
+  daemon -. "dedicated profile: start / stop<br/>over --remote-debugging-pipe" .-> chrome
+```
+
+**② Across your devices.** The controlling device needs only the small controller client (or a full install). The host decides what each device may do.
+
+```mermaid
+flowchart LR
+  subgraph laptop["Another device"]
+    a2["AI agent"] -- "MCP" --> m2["mesh-client"]
+  end
+  subgraph home["Host computer"]
+    d2["daemon<br/>🔍 device = tailscale whois<br/>✋ first connection approved<br/>🔑 grants per device<br/>🛑 emergency stop · 📝 audit"]
+    c2["Chrome"]
+  end
+  m2 -- "Tailscale only, port 47800" --> d2 --> c2
+```
+
+**③ Remote help.** Nothing is installed on the other person's computer except the extension, and the relay sees only ciphertext.
+
+```mermaid
+flowchart LR
+  subgraph you["Your computer"]
+    a3["your agent"] --> d3["your daemon"]
+    r3["relay<br/>opened only for the session<br/>forwards ciphertext"]
+  end
+  subgraph them["Their computer"]
+    e3["extension only<br/>✋ check code compared by phone<br/>✋ they click Allow · confirm risky steps<br/>⏱ time limit · 🛑 Stop"]
+    c3["their Chrome"]
+  end
+  d3 -- "end-to-end encrypted" --> r3
+  e3 -- "end-to-end encrypted" --> r3
+  e3 --> c3
+```
+
+Details: [architecture](docs/architecture.md), [networking](docs/networking.md), [remote support](docs/remote-support.md), [security model](docs/security.md).
 
 ## Platform support and verification
 

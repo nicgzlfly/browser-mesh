@@ -6,6 +6,20 @@ import { createSupport } from './support.js';
 const IDLE_RELEASE_MS = 5 * 60 * 1000;
 let port = null;
 const rx = new Reassembler();
+// 连接状态(安装引导页按它显示): port 在 ≠ 连上了 —— 装了但 daemon 没起时 stub 一直等, port 不断; 收到 daemon 的第一条消息才算连上
+// missing = NM host 没注册(没装); broken = host 拉起后退出(装了但坏了, 比如 node 路径不对); waiting = host 在、daemon 没回应
+let linked = false, nmError = null, waitSince = 0;
+const link = () => {
+  if (linked) return;
+  linked = true; nmError = null; badge();
+  chrome.storage.local.set({ everLinked: true }).catch(() => {});
+};
+export function linkState() {
+  if (linked) return { state: 'connected' };
+  if (port) return { state: Date.now() - waitSince > 3000 ? 'waiting' : 'connecting' };
+  if (nmError == null) return { state: 'connecting' };
+  return { state: /not found/i.test(nmError) ? 'missing' : 'broken', error: nmError };
+}
 
 // tabId → { attached, refs, nextRef, dialog, console, paused, lastUsed, loadWaiters, guard, label, color, busy }
 export const tabs = new Map();
@@ -68,7 +82,7 @@ export async function toOverlay(tabId, msg) {
 function badge() {
   const all = [...tabs.values()];
   let text = '', color = '#888', title = 'Browser Mesh · 未连接 daemon';
-  if (port) {
+  if (port && linked) {
     if (all.some((t) => t.paused)) { text = '||'; color = '#f08c00'; title = 'Browser Mesh · 已暂停(你在操作) · 点击=急停'; }
     else if (all.some((t) => t.attached)) { text = 'AI'; color = '#f5c400'; title = 'Browser Mesh · Agent 控制中 · 点击=急停'; }
     else { text = 'ON'; color = '#2b8a3e'; title = 'Browser Mesh · 已连接 · 点击=急停'; }
@@ -130,7 +144,7 @@ async function applyCtl(tabId, c) {
   if (tabId == null || !c) return;
   const t = tabState(tabId);
   const before = `${t.guard}|${t.label}|${t.color}`;
-  t.guard = c.guard === 'lock' ? 'lock' : 'yield';
+  if (c.guard === 'lock' || c.guard === 'yield') t.guard = c.guard; // 没给 guard 就不动(别的控制方的调用不能把持锁方的锁定改掉)
   if (c.owner) { t.label = c.owner.label; t.color = c.owner.color; }
   if (t.attached && before !== `${t.guard}|${t.label}|${t.color}`) await setOverlay(tabId);
 }
@@ -144,9 +158,9 @@ async function onCall(m) {
     if (latched && !['_target', '_risk'].includes(m.tool)) throw new ToolError(ERR.STOPPED, '已急停, 等宿主 resume'); // 只放行只读的内部查询
     if (!tools[m.tool]) throw new ToolError(ERR.BAD_ARGS, `未知工具 ${m.tool}`);
     if (m.tool !== 'tab_new') await applyCtl(args.tabId, _ctl);
-    if (_ctl?.owner && args.tabId != null) lastWrite = { tabId: args.tabId, at: Date.now() };
+    if (_ctl?.owner && args.tabId != null) tabState(args.tabId).lastAct = Date.now(); // 下载归属只认 agent 刚操作过的 tab
     const result = await tools[m.tool](args);
-    if (m.tool === 'tab_new') await applyCtl(result.tabId, _ctl); // 新 tab 归调用方, 模式也跟着它
+    if (m.tool === 'tab_new') { await applyCtl(result.tabId, _ctl); tabState(result.tabId).lastAct = Date.now(); } // 新 tab 归调用方, 模式也跟着它
     if (!post({ type: 'result', id: m.id, ok: true, result, meta: await meta(), ms: Date.now() - t0 }))
       console.warn('result not delivered', m.tool);
   } catch (e) {
@@ -160,6 +174,16 @@ async function pushEvent(name, tabId, extra = {}) {
   post({ type: 'event', name, tabId, push: true, url: tab?.url, title: tab?.title, ...extra });
 }
 
+// 执行过 agent 脚本的文档被自动填充了密码: 先前埋下的定时器 / 监听可能正等着读, 立刻重载页面把它们清掉(填进去的密码也随之清空)
+export function isolateIfScripted(tabId, t) {
+  if (!t.scripted || t.scripted !== t.mainFrame) return false;
+  t.scripted = null;
+  t.console.length = 0; t.isolating = true; // 埋下的脚本可能已经把密码打进了控制台: 清空, 新文档导航完成之前到的也丢掉
+  chrome.tabs.reload(tabId).catch(() => {});
+  post({ type: 'event', name: 'password_isolated', tabId, push: true }); // 不带标题 / URL: 脚本可能已经把密码写进了标题
+  return true;
+}
+
 function pause(tabId, reason) {
   const t = tabs.get(tabId);
   if (!t?.attached || t.paused) return;
@@ -169,8 +193,9 @@ function pause(tabId, reason) {
 
 function connect() {
   if (port) return;
-  port = chrome.runtime.connectNative(NM_HOST);
+  port = chrome.runtime.connectNative(NM_HOST); waitSince = Date.now();
   port.onMessage.addListener((frame) => {
+    link();
     let m;
     try { m = rx.feed(frame); } catch (e) { console.warn('bad frame', e.message); return; }
     if (!m) return;
@@ -182,8 +207,10 @@ function connect() {
     else if (m.type === 'stub_error') console.warn('stub dropped frame', m);
   });
   port.onDisconnect.addListener(() => {
-    console.log('nm disconnect', chrome.runtime.lastError?.message);
-    port = null; badge();
+    nmError = chrome.runtime.lastError?.message || 'Native host has exited.';
+    console.log('nm disconnect', nmError);
+    port = null; linked = false; badge();
+    maybeOnboard();
     setTimeout(connect, 1000);
   });
   post({ type: 'hello', version: chrome.runtime.getManifest().version, ua: navigator.userAgent });
@@ -213,8 +240,10 @@ chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
     if (!t.busy) pushEvent('dialog', tabId, { dialog: params.type, message: String(params.message || '').slice(0, 300) });
   }
   else if (method === 'Page.javascriptDialogClosed') t.dialog = null;
+  else if (method === 'Page.downloadWillBegin') noteDownload(tabId, t, params.url);
   else if (method === 'Page.fileChooserOpened') for (const w of t.chooserWaiters.splice(0)) w(params);
-  else if (method === 'Page.frameNavigated' && !params.frame.parentId) { t.mainFrame = params.frame.id; t.refs.clear(); t.pwAutofilled = false; } // 离开页面才解除「自动填充过密码」
+  else if (method === 'Page.frameNavigated' && !params.frame.parentId) { t.mainFrame = params.frame.id; t.refs.clear(); t.pwAutofilled = false; t.scripted = null; t.isolating = false; } // 离开页面才解除「自动填充过密码」
+  else if ((method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown') && t.isolating) return;
   else if (method === 'Runtime.consoleAPICalled') {
     t.console.push({ ts: params.timestamp, level: params.type, text: params.args.map((a) => a.value ?? a.description ?? a.type).join(' ') });
     if (t.console.length > 500) t.console.shift();
@@ -254,20 +283,24 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
 });
 // 下载归属: 下载本身不带 tab。来源页(referrer)正好是某个被控 tab 的当前页 → 归它; 否则归最近 10 秒内做过写操作的被控 tab;
 // 都对不上(比如用户自己下的)就不带 tabId, daemon 不会发给任何控制方
-let lastWrite = { tabId: null, at: 0 };
+// 下载归属: 只认被控 tab 自己的调试会话报来的下载(Page.downloadWillBegin), 而且 agent 30 秒内在这个 tab 操作过、没被用户接管;
+// 认不出就谁也不给。不按 referrer 或「最近写过的 tab」猜: 那样用户在别的 tab 里下的文件会被串给 agent
+const DL_ACT_MS = 30000;
+const dlBegin = []; // { tabId, url, at }
+export function noteDownload(tabId, t, url) {
+  if (t.paused || Date.now() - (t.lastAct || 0) > DL_ACT_MS) return;
+  dlBegin.push({ tabId, url, at: Date.now() });
+  if (dlBegin.length > 50) dlBegin.shift();
+}
 const dlTab = new Map();
 const dlPending = new Map(); // 归属判断要逐个查 tab(异步), 小文件可能先下完: 完成事件先等它判断完
 chrome.downloads.onCreated.addListener((it) => { dlPending.set(it.id, attribute(it).finally(() => dlPending.delete(it.id))); });
 async function attribute(it) {
-  const ref = it.referrer || '';
-  const byRef = [];
-  for (const [id, t] of tabs) {
-    if (!t.attached || !ref) continue;
-    const tab = await chrome.tabs.get(id).catch(() => null);
-    if (tab?.url === ref) byRef.push(id);
+  for (let i = 0; i < 20; i++) { // 两个事件谁先到不一定: 最多等 2 秒
+    const k = dlBegin.findIndex((b) => (b.url === it.url || b.url === it.finalUrl) && Date.now() - b.at < 10000);
+    if (k >= 0) { const [b] = dlBegin.splice(k, 1); if (tabs.get(b.tabId)?.attached) dlTab.set(it.id, b.tabId); return; }
+    await new Promise((r) => setTimeout(r, 100));
   }
-  const tabId = byRef.length === 1 ? byRef[0] : (Date.now() - lastWrite.at < 10000 && tabs.get(lastWrite.tabId)?.attached ? lastWrite.tabId : null);
-  if (tabId != null) dlTab.set(it.id, tabId);
 }
 chrome.downloads.onChanged.addListener(async (d) => {
   const st = d.state?.current;
@@ -277,7 +310,7 @@ chrome.downloads.onChanged.addListener(async (d) => {
   if (tabId == null) return;
   const [it] = await chrome.downloads.search({ id: d.id });
   const t = tabs.get(tabId);
-  if (t && st === 'complete') { t.downloads.unshift({ id: d.id, file: it?.filename, url: it?.finalUrl || it?.url, bytes: it?.fileSize, mime: it?.mime || '', at: Date.now() }); t.downloads.length = Math.min(t.downloads.length, 20); }
+  if (t && st === 'complete') { t.downloads.unshift({ id: d.id, file: it?.filename, url: it?.finalUrl || it?.url, referrer: it?.referrer || '', bytes: it?.fileSize, mime: it?.mime || '', end: Date.parse(it?.endTime) || Date.now(), at: Date.now() }); t.downloads.length = Math.min(t.downloads.length, 20); }
   post({ type: 'event', name: 'download_done', push: true, tabId, state: st, file: it?.filename, url: it?.finalUrl || it?.url, bytes: it?.fileSize, error: it?.error });
 });
 
@@ -288,15 +321,21 @@ async function popupState() {
     const tab = await chrome.tabs.get(id).catch(() => null);
     if (tab) controlled.push({ id, title: tab.title, url: tab.url, paused: t.paused });
   }
-  const d = port ? await ask('state') : null;
-  return { connected: !!port, tabs: controlled, stopped: d?.result?.stopped, stoppedBy: d?.result?.stoppedBy, requests: d?.result?.requests || [], guardMode: d?.result?.guardMode };
+  const d = linked ? await ask('state') : null;
+  return { connected: linked, link: linkState(), tabs: controlled, stopped: d?.result?.stopped, stoppedBy: d?.result?.stoppedBy, requests: d?.result?.requests || [], guardMode: d?.result?.guardMode };
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const tabId = sender.tab?.id;
   if (m.type === 'overlay_hello') { reply(overlayState(tabId)); return; }
-  if (m.type === 'autofilled') { const t = tabs.get(tabId); if (t) { t.pwAutofilled = true; t.autofillAt = Date.now(); } return; } // 页面里浏览器自动填充了密码
+  if (m.type === 'autofilled') { const t = tabs.get(tabId); if (t) { t.pwAutofilled = true; t.autofillAt = Date.now(); isolateIfScripted(tabId, t); } return; } // 页面里浏览器自动填充了密码
   if (m.type === 'popup_state') { popupState().then(reply); return true; }
+  if (m.type === 'onboarding_state' || m.type === 'onboarding_open') {
+    if (sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(''))) return; // 只认扩展自己的页面
+    if (m.type === 'onboarding_open') openOnboarding().then(() => reply(true));
+    else chrome.runtime.getPlatformInfo().then((pi) => reply({ ...linkState(), os: pi.os }));
+    return true;
+  }
   if (m.type === 'popup_estop') { estop('popup').then(() => reply(true)); return true; }
   if (m.type?.startsWith('support_')) {
     const act = { support_state: () => support.view(), support_start: () => support.start(m.relay), support_accept: () => support.accept(m.minutes), support_decline: () => support.decline(),
@@ -329,6 +368,31 @@ chrome.alarms.onAlarm.addListener(() => {
   const now = Date.now();
   for (const [id, t] of tabs) if (t.attached && !t.paused && now - t.lastUsed > IDLE_RELEASE_MS) release(id);
 });
+// 安装引导: 从没连上过 daemon、本次浏览器会话还没打开过、用户没点「不再自动打开」时, 连不上就打开一次引导页。
+// 扩展不能执行本地程序, 也不能写 NM 清单: 这里只给命令和检查清单, 不下载、不执行任何东西
+async function openOnboarding() {
+  const url = chrome.runtime.getURL('onboarding.html');
+  const [open] = await chrome.tabs.query({ url });
+  if (open) await chrome.tabs.update(open.id, { active: true });
+  else await chrome.tabs.create({ url, active: true });
+}
+let onboarding = false; // 连接每秒重试, 判断里有异步存储读写: 同一时刻只让一个在判断
+async function maybeOnboard() {
+  if (onboarding) return;
+  onboarding = true;
+  try { await onboardOnce(); } finally { onboarding = false; }
+}
+async function onboardOnce() {
+  const st = linkState().state;
+  if (st !== 'missing' && st !== 'broken' && !(st === 'waiting' && Date.now() - waitSince > 10000)) return; // daemon 刚开机还在起: 等 10 秒再算
+  if (support.active()) return; // 正在被远程支援(只装扩展的正常用法)
+  const [l, s] = await Promise.all([chrome.storage.local.get(['everLinked', 'onboardingDismissed']).catch(() => ({})), chrome.storage.session.get('onboardingShown').catch(() => ({}))]);
+  if (l.everLinked || l.onboardingDismissed || s.onboardingShown || linked) return;
+  await chrome.storage.session.set({ onboardingShown: true }).catch(() => {});
+  await openOnboarding().catch(() => {});
+}
+setInterval(() => { if (port && !linked) maybeOnboard(); }, 5000); // 装了但 daemon 没起: port 不断, 靠这里发现
+
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 connect();

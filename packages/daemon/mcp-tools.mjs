@@ -30,7 +30,7 @@ export const TOOLS = {
   click: ['点击元素(ref 或坐标); 页面上会先显示虚拟光标移动', { tabId, ref, ...xy, button: z.enum(['left', 'right', 'middle']).optional(), double: z.boolean().optional() }],
   type: ['向元素(或当前焦点)输入文本', { tabId, ref, text: z.string(), clear: z.boolean().optional().describe('先清空'), submit: z.boolean().optional().describe('输完回车') }],
   fill_form: ['一次填多个字段: 文本框填字符串, 复选框填 true/false, 下拉框填选项文本或值', {
-    tabId, fields: z.array(z.object({ ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]) })) }],
+    tabId, fields: z.array(z.object({ ref: z.string(), value: z.union([z.string(), z.boolean(), z.number()]) })).max(200) }],
   press_key: ['按键或组合键, 如 Enter / Escape / ArrowDown / Meta+a', { tabId, key: z.string() }],
   scroll: ['滚动(滚轮), 默认在视口中心向下 500px', { tabId, ref, ...xy, delta_x: z.number().optional(), delta_y: z.number().optional() }],
   hover: ['鼠标悬停', { tabId, ref, ...xy }],
@@ -43,7 +43,7 @@ export const TOOLS = {
   handle_auth: ['处理页面的 HTTP 登录框(Basic / Digest; navigate 或事件里会提示): 给用户名密码, 或取消', { tabId, username: z.string().optional(), password: z.string().optional(), cancel: z.boolean().optional() }],
   upload_file: ['把文件放进网页的文件框(snapshot 里的文件输入框, 或点了会弹出文件选择框的上传按钮)。文件给内容(name + content_base64), 或给宿主上用户开放目录里的路径(path, 另需 system 授权)。最多 20 个, 路径文件单个 5MB, 总量 25MB', {
     tabId, ref: z.string().describe('文件输入框或上传按钮的 ref'),
-    files: z.array(z.object({ name: z.string().optional(), content_base64: z.string().optional(), mime: z.string().optional(), path: z.string().optional().describe('宿主上的绝对路径(只限开放目录)') })) }],
+    files: z.array(z.object({ name: z.string().optional(), content_base64: z.string().optional(), mime: z.string().optional(), path: z.string().optional().describe('宿主上的绝对路径(只限开放目录)') })).max(20) }],
   console_logs: ['页面 console 输出与异常(只含被控之后的)', { tabId, limit: z.number().int().optional(), clear: z.boolean().optional() }],
   browser_status: ['列出浏览器实例(日常 / 专用 profile)及运行、扩展连接状态', {}],
   browser_launch: ['启动浏览器并等扩展连上(缺省启动专用 profile)。关着的浏览器用它拉起来后可直接继续任务', {}],
@@ -58,7 +58,7 @@ export const TOOLS = {
     pattern: z.string().optional().describe('content.* 必填, 如 https://example.com/*') }],
   settings_rollback: ['回滚一次设置修改(缺省 = 我最近一次没回滚的修改)', { change_id: z.number().int().optional() }],
   permission_grant: ['给站点授予 / 拒绝浏览器权限(定位、通知、摄像头、麦克风、弹窗、自动下载…), 可回滚', {
-    origin: z.string().describe('如 https://example.com'), permissions: z.array(z.enum(['location', 'notifications', 'camera', 'microphone', 'popups', 'automaticDownloads', 'javascript', 'images', 'cookies'])),
+    origin: z.string().describe('如 https://example.com'), permissions: z.array(z.enum(['location', 'notifications', 'camera', 'microphone', 'popups', 'automaticDownloads', 'javascript', 'images', 'cookies'])).max(20),
     setting: z.enum(['allow', 'block', 'ask']).optional().describe('缺省 allow') }],
   system_file_read: ['读本机文件(只限用户开放的目录)', { path: z.string(), encoding: z.enum(['utf8', 'base64']).optional(), max_bytes: z.number().int().optional() }],
   system_file_write: ['写本机文件(只限用户开放的目录)', { path: z.string(), content: z.string(), encoding: z.enum(['utf8', 'base64']).optional(), append: z.boolean().optional() }],
@@ -67,13 +67,13 @@ export const TOOLS = {
   browser_ui: ['操作 Chrome 自身的界面(不在网页里, CDP 碰不到): list 列出现在弹着的; 保存密码气泡 password_save / password_never / password_dismiss; 网站权限请求 permission_allow(要人在本机确认) / permission_block; 打印对话框暂不支持。只有这些固定动作, 看不到任何密码', {
     action: z.enum(['list', 'password_save', 'password_never', 'password_dismiss', 'permission_allow', 'permission_block']), browser: z.string().optional() }],
   mesh_request_grant: ['向宿主申请授权(工具返回 SCOPE_DENIED / NO_GRANT 时用)。会阻塞等待宿主审批, 最长 wait_seconds 秒', {
-    scopes: z.array(z.string()).describe('要申请的 scope: read / act / storage / browser_admin / settings / system / cdp_raw'),
+    scopes: z.array(z.string()).max(20).describe('要申请的 scope: read / act / storage / browser_admin / settings / system / cdp_raw'),
     validity_type: z.enum(['temporary', 'period', 'schedule', 'standing']).optional().describe('缺省: stdio 接入为 temporary(本会话结束即失效), HTTP 接入为 period 30 分钟(HTTP 没有会话, 不能用 temporary)'),
-    expires_in_minutes: z.number().int().optional(), schedule: z.object({ days: z.array(z.number().int()), start: z.string(), end: z.string(), tz: z.string().optional() }).optional(),
+    expires_in_minutes: z.number().int().optional(), schedule: z.object({ days: z.array(z.number().int()).max(7), start: z.string(), end: z.string(), tz: z.string().optional() }).optional(),
     reason: z.string().optional().describe('给宿主看的申请理由'), wait_seconds: z.number().int().optional().describe('等审批的秒数, 缺省 60, 最多 300') }],
   mesh_my_grants: ['查看我当前有哪些授权、最近的申请状态', {}],
   batch: ['一次执行多个动作(按顺序), 只有一次往返; 跨节点时整批在目标节点上执行。每一步照常单独授权、单独审计。缺省遇到失败就停', {
-    actions: z.array(z.object({ tool: z.string().describe('工具名, 如 click / type / snapshot'), args: z.record(z.string(), z.any()).optional().describe('这一步的参数(不能带 node)') })).describe('1–50 步'),
+    actions: z.array(z.object({ tool: z.string().describe('工具名, 如 click / type / snapshot'), args: z.record(z.string(), z.any()).optional().describe('这一步的参数(不能带 node)') })).max(50).describe('1–50 步'),
     stop_on_error: z.boolean().optional().describe('缺省 true: 某一步失败就不再执行后面的') }],
   mesh_list_nodes: ['列出 tailnet 里可达的 Browser Mesh 节点: 在线状态、是否已接入、浏览器实例、我在该节点持有的授权', {}],
 };

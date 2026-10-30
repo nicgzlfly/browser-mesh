@@ -118,13 +118,18 @@ export default function linux({ env, home, run, exists = fs.existsSync, input = 
       file: (label) => path.join(xdg('XDG_CONFIG_HOME', '.config'), 'systemd/user', `${label}.service`),
       // 跟着图形会话起停: 确认框 / 剪贴板 / 截图都要 DISPLAY 或 WAYLAND_DISPLAY(桌面环境会把它们导入 systemd --user)
       render({ label, node, daemon, repo, bmHome, logs }) {
-        const q = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+        // systemd 会展开 % 说明符(所有这些字段)和 ExecStart 里的 $变量: 都按字面转义; 换行能塞进新指令, 直接拒
+        if (!/^[A-Za-z0-9_.@-]+$/.test(String(label))) throw new Error(`服务名只能用字母数字和 _ . @ -: ${label}`);
+        for (const v of [node, daemon, repo, bmHome, logs]) if (/[\r\n]/.test(String(v))) throw new Error(`路径里不能有换行: ${JSON.stringify(v)}`);
+        const pct = (s) => String(s).replace(/%/g, '%%');
+        const q = (s) => `"${pct(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+        const qx = (s) => q(s).replace(/\$/g, '$$$$');
         return [
           '[Unit]', `Description=Browser Mesh daemon (${label})`, 'PartOf=graphical-session.target', 'After=graphical-session.target', '',
-          '[Service]', `ExecStart=${q(node)} ${q(daemon)}`, `WorkingDirectory=${q(repo)}`,
+          '[Service]', `ExecStart=${qx(node)} ${qx(daemon)}`, `WorkingDirectory=${q(repo)}`,
           `Environment=${q(`BM_HOME=${bmHome}`)} ${q(`BM_LOGS=${logs}`)} "LANG=C.UTF-8"`,
           'Restart=always', 'RestartSec=2',
-          `StandardOutput=append:${logs}/daemon.out.log`, `StandardError=append:${logs}/daemon.err.log`, '',
+          `StandardOutput=append:${pct(logs)}/daemon.out.log`, `StandardError=append:${pct(logs)}/daemon.err.log`, '',
           '[Install]', 'WantedBy=graphical-session.target', '',
         ].join('\n');
       },

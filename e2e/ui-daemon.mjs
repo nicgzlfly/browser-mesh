@@ -86,7 +86,7 @@ else {
   const state = async () => txt(await t('evaluate', { tabId: ptab, expression: "navigator.permissions.query({ name: 'midi', sysex: true }).then((p) => p.state)" })).replace(/"/g, '');
   const ask = async () => {
     if (ptab) await t('tab_close', { tabId: ptab });
-    ptab = Number(txt(await t('tab_new', { url: `${fresh()}/login.html?perm` })).match(/tab (\d+)/)[1]);
+    ptab = Number(txt(await t('tab_new', { url: `${fresh()}/plain.html?perm` })).match(/tab (\d+)/)[1]);
     await sleep2(800);
     await t('evaluate', { tabId: ptab, expression: 'navigator.requestMIDIAccess({ sysex: true }).catch(() => {}), 1' });
     return waitKind('permission');
@@ -121,7 +121,7 @@ else {
     const askGeo = async () => {
       if (ptab) await t('tab_close', { tabId: ptab });
       geoOrigin = fresh();
-      ptab = Number(txt(await t('tab_new', { url: `${geoOrigin}/login.html?geo` })).match(/tab (\d+)/)[1]);
+      ptab = Number(txt(await t('tab_new', { url: `${geoOrigin}/plain.html?geo` })).match(/tab (\d+)/)[1]);
       await sleep2(800);
       await t('evaluate', { tabId: ptab, expression: 'navigator.geolocation.getCurrentPosition(() => {}, () => {}), 1' });
       return waitKind('permission');

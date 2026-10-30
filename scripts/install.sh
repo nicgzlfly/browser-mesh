@@ -63,12 +63,13 @@ SYNC="$(BM_HOME="$BM_HOME" "$NODE_BIN" "$REPO/packages/daemon/extsync.mjs" "$NM_
 EXT_ID="$("$NODE_BIN" -e 'process.stdout.write(JSON.parse(process.argv[1]).extensionId)' "$SYNC")"
 
 # 4. NM host 包装脚本: 绝对路径 + 写死 BM_HOME(Chrome 拉起 host 时不带我们的环境变量)
-HOST_SCRIPT="$BM_HOME/bin/browsermesh-nm-host"
-cat > "$HOST_SCRIPT" <<EOF
-#!/bin/sh
-BM_HOME="$BM_HOME" exec "$NODE_BIN" "$REPO/packages/daemon/nm-stub.mjs" "\$@"
-EOF
-chmod 755 "$HOST_SCRIPT"
+# 用 Linux / Windows 安装器同一个生成函数(每个路径单引号转义): 不用 heredoc 拼, 否则目录名里的 $(...) / 反引号会在 Chrome 拉起时被执行
+HOST_SCRIPT="$("$NODE_BIN" --input-type=module -e '
+const [repo, binDir, node, bmHome] = process.argv.slice(1);
+const { pathToFileURL } = await import("node:url");
+const { writeShWrapper } = await import(pathToFileURL(repo + "/packages/daemon/platform/unix.mjs").href);
+process.stdout.write(writeShWrapper(binDir, { node, stub: repo + "/packages/daemon/nm-stub.mjs", bmHome }));
+' "$REPO" "$BM_HOME/bin" "$NODE_BIN" "$BM_HOME")"
 
 # 5. NM manifest(用 node 生成 JSON, 路径含空格不能手拼)
 NM_JSON="$PROFILE_DIR/NativeMessagingHosts/$NM_HOST.json"

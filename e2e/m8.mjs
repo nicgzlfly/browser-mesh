@@ -11,7 +11,7 @@ const REPO = path.resolve(new URL('..', import.meta.url).pathname);
 const pipe = net.connect(path.join(REPO, '.dev-run/pipe.sock'));
 let pb = ''; const pw = [];
 pipe.on('data', (d) => { pb += d; let i; while ((i = pb.indexOf('\n')) >= 0) { const m = JSON.parse(pb.slice(0, i)); pb = pb.slice(i + 1); pw.shift()?.(m); } });
-const cdp = (method, params = {}) => new Promise((r) => { pw.push(r); pipe.write(JSON.stringify({ method, params }) + '\n'); });
+const cdp = (method, params = {}, sessionId) => new Promise((r) => { pw.push(r); pipe.write(JSON.stringify({ method, params, sessionId }) + '\n'); });
 
 const PAGE = 'http://127.0.0.1:47899/m8.html';
 let pass = 0, failN = 0;
@@ -111,7 +111,7 @@ await S.tool('navigate', { tabId, url: PAGE });
 
 console.log('== 5. 下载取回');
 const DL = path.join(REPO, '.dev-run/m8-dl');
-fs.mkdirSync(DL, { recursive: true });
+fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true }); // 测试自己的下载目录, 每次清空
 await cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DL });
 await S.tool('snapshot', { tabId });
 const snap2 = text(await S.tool('snapshot', { tabId }));
@@ -139,6 +139,20 @@ const otherTab = Number(text(await S.tool('tab_new', { url: PAGE })).match(/tab 
 r = await S.tool('download_get', { tabId: otherTab });
 expect('别的 tab 拿不到这个 tab 的下载', code(r) === 'BAD_ARGS');
 await S.tool('tab_close', { tabId: otherTab });
+// S5: agent 刚在自己的 tab 里操作过, 用户在另一个没被控的 tab 里下载(经浏览器级 CDP 打开, 不经扩展) → 不能归给 agent 的 tab
+await S.tool('press_key', { tabId, key: 'Shift' });
+const dlT0 = Date.now(); const touched = () => fs.readdirSync(DL).filter((f) => fs.statSync(path.join(DL, f)).mtimeMs >= dlT0); // 同名文件会被直接覆盖, 看修改时间
+const userTab = (await cdp('Target.createTarget', { url: `${PAGE}?user`, background: true })).result?.targetId;
+{
+  const us = (await cdp('Target.attachToTarget', { targetId: userTab, flatten: true })).result.sessionId;
+  await new Promise((res) => setTimeout(res, 1000));
+  await cdp('Runtime.evaluate', { expression: "[...document.querySelectorAll('a')].find((a) => a.textContent.includes('下载文本')).click()", userGesture: true }, us); // 带手势: 没手势的连续自动下载会被 Chrome 拦
+}
+await new Promise((res) => setTimeout(res, 3000));
+expect('(前提)用户那次下载确实落盘了', touched().length === 1, touched().join(', ') || '没有文件被写');
+r = await S.tool('download_get', { tabId });
+expect('用户在没被控的 tab 里下载 → 不归给刚操作过的 agent tab', r.ok && /bm-m8\.bin/.test(text(r).split('\n')[0]), text(r).split('\n')[0]);
+if (userTab) await cdp('Target.closeTarget', { targetId: userTab });
 const audDl = (await S.req({ op: 'audit', limit: 200 })).result.filter((x) => x.id > aud0 && x.tool === 'download_get' && x.ok);
 expect('审计只记长度不记内容', audDl.length >= 2 && audDl.every((x) => /^<\d+ 字符>$/.test(x.result)), audDl[0]?.result);
 
@@ -228,10 +242,10 @@ await S.tool('tab_select', { tabId });
 await S.tool('navigate', { tabId, url: 'http://127.0.0.1:47899/login.html?m8' });
 let lsnap = text(await S.tool('snapshot', { tabId }));
 const lref = (re) => lsnap.split('\n').find((l) => re.test(l) && /ref=/.test(l)).match(/ref=(e\d+)/)[1];
-// 对照: 同一张登录页换个源(localhost, 那里没有已存账号), 没有自动填充 → 照常能执行脚本
+// 同一张登录页换个源(localhost, 那里没有已存账号): 没有自动填充, 但有密码框也不让执行脚本(防止先埋脚本等自动填充, S4)
 await S.tool('navigate', { tabId, url: 'http://localhost:47899/login.html?m8' });
 r = await S.tool('evaluate', { tabId, expression: '1 + 1' });
-expect('没有已存账号的登录页照常能执行脚本(对照)', r.ok, text(r).split('\n')[0]);
+expect('没有已存账号、只有密码框的登录页也不执行脚本', code(r) === 'PASSWORD_PROTECTED' && /密码输入框/.test(text(r)), text(r).split('\n')[0]);
 await S.tool('navigate', { tabId, url: 'http://127.0.0.1:47899/login.html?m8' });
 lsnap = text(await S.tool('snapshot', { tabId }));
 r = await S.tool('click', { tabId, ref: lref(/textbox "用户名"/) });

@@ -527,7 +527,7 @@ async function runTool(name, args, controller, session = null, gen0 = null, link
   // 异常也要记审计: 统一 try/catch, 最后一定 record
   try {
   if (typeof name !== 'string' || typeof controller !== 'string' || !args || typeof args !== 'object' || Array.isArray(args)) { args = {}; throw Object.assign(new Error('name / controller 必须是字符串, args 必须是对象'), { code: ERR.BAD_ARGS }); }
-  const halted = () => state.stopped || state.gen !== gen;
+  const halted = () => state.stopped || state.gen !== gen || !sessionAlive(link); // 来源连接断了也算: 还没派发的就不派发
   remote = args.node != null && args.node !== 'local' ? String(args.node) : null;
   if (remote && /^tailnet:/.test(controller)) r = fail(ERR.NOT_ALLOWED, '不支持多跳: 别的节点转来的调用不能再转给第三个节点');
   else if (remote && state.stopped) r = fail(ERR.STOPPED, `已急停(${state.stoppedBy}), 需要人工 resume 后才能继续`);
@@ -555,7 +555,7 @@ async function runTool(name, args, controller, session = null, gen0 = null, link
     }
     const g = authorize(name, args, controller, session, url);
     grantId = g.grantId || null;
-    if (halted()) r = fail(ERR.STOPPED, `调用等待期间发生了急停(${state.stoppedBy || '已恢复'}), 这次调用没有执行, 请确认后重新发起`);
+    if (halted()) r = !sessionAlive(link) ? fail(ERR.STOPPED, '调用方已断开, 这次调用没有执行') : fail(ERR.STOPPED, `调用等待期间发生了急停(${state.stoppedBy || '已恢复'}), 这次调用没有执行, 请确认后重新发起`);
     else if (!g.ok) r = g.r;
     else if (LOCAL_TOOLS[name]) {
       try { r = await LOCAL_TOOLS[name](args, controller, halted, session); } catch (e) { r = fail(ERR.INTERNAL, String(e.message || e)); }
@@ -572,7 +572,7 @@ async function runTool(name, args, controller, session = null, gen0 = null, link
         args = { ...args, new_window: true };
       if (!held && name === 'select_account') r = await selectAccount(t.conn, tab, args);
       else r = held || up?.error || await callExt(t.conn, name, { ...args, ...(up ? { files: up.files } : {}), ...(tab != null && args.tabId == null && name !== 'tab_new' ? { tabId: tab } : {}), _ctl: ctlMeta(name, controller, g.guard, bid, tab) });
-      if (name === 'download_get' && r.ok) r = readDownload(r, args);
+      if (name === 'download_get' && r.ok) r = readDownload(r, args, { controller, session });
       if ((name === 'click' || name === 'press_key') && r.ok && B.profileName(bid)) r = await withChooserNote(t.conn, tab, r);
       if (lease) releaseLock(lease, r);
       if (!held) afterCall(name, controller, session, bid, tab, args, r);
@@ -586,7 +586,7 @@ async function runTool(name, args, controller, session = null, gen0 = null, link
     kind: 'tool', controller, node: remote || 'local', grantId, tool: name, scope, args: summarizeArgs(args), tabId: r.meta?.tabId, url: r.meta?.url || url,
     ok: r.ok, errorCode: r.error?.code, result: r.ok ? (content ? `<${text.length} 字符${r.result?.image ? ' + 图片' : ''}>` : text.split('\n')[0]) : r.error?.message, ms: Date.now() - t0,
   });
-  return withEvents(r, controller);
+  return withEvents(r, controller, session);
 }
 
 // upload_file: 文件读成字节交给扩展。内容由控制方给(act 授权即可); 宿主上的路径只限 systemDirs,
@@ -643,20 +643,33 @@ async function selectAccount(conn, tab, args) {
 // download_get: 扩展给出下载记录(Chrome 自己写的路径), 这里读内容。文本直接给, 别的类型要 as_base64; 都有上限
 const DL_TEXT_MAX = 200 * 1024, DL_B64_MAX = 5 * 1024 * 1024;
 const TEXTY = (mime, name) => /^text\/|json|xml|javascript|csv|yaml/i.test(mime) || /\.(txt|md|csv|tsv|json|xml|html?|ya?ml|log|js|css)$/i.test(name);
-function readDownload(r, args) {
+// 取回前: ① 按下载自己的来源(下载地址、发起页面)重新授权 —— tab 现在的页面过了授权, 不代表文件来源也过;
+// ② 核对文件还是 Chrome 下完的那个: 不是链接、大小一致、下完之后没被改过、打开后的 dev/ino 和打开前一致
+function readDownload(r, args, { controller, session } = {}) {
   const d = r.result.download;
-  let st;
-  try { st = fs.statSync(d.file); } catch { return fail(ERR.BAD_ARGS, `下载的文件已经不在了: ${d.name}`); }
-  if (!st.isFile()) return fail(ERR.BAD_ARGS, `不是普通文件: ${d.name}`);
-  const head = r.result.text;
-  if (!args.as_base64 && TEXTY(d.mime, d.name)) {
-    const fd = fs.openSync(d.file, 'r');
-    try { const buf = Buffer.alloc(Math.min(st.size, DL_TEXT_MAX)); fs.readSync(fd, buf, 0, buf.length, 0); return done(`${head}\n\n${buf.toString('utf8')}${st.size > DL_TEXT_MAX ? `\n…(只返回前 ${DL_TEXT_MAX} 字节, 共 ${st.size})` : ''}`); }
-    finally { fs.closeSync(fd); }
+  for (const u of [d.url, d.referrer].filter((x) => /^https?:/i.test(x || ''))) {
+    const c = az.check({ controller, tool: 'download_get', url: u, session });
+    if (!c.ok) return fail(c.code, `下载来源 ${u} 不在授权范围内: ${c.message}`);
   }
-  if (!args.as_base64) return done(`${head}\n(不是文本文件; 要内容请加 as_base64: true, 最多 ${DL_B64_MAX / 1024 / 1024}MB)`);
-  if (st.size > DL_B64_MAX) return fail(ERR.BAD_ARGS, `${d.name} 有 ${st.size} 字节, 超过 base64 上限 ${DL_B64_MAX / 1024 / 1024}MB`);
-  return done(`${head}\nbase64:\n${fs.readFileSync(d.file).toString('base64')}`);
+  let st;
+  try { st = fs.lstatSync(d.file); } catch { return fail(ERR.BAD_ARGS, `下载的文件已经不在了: ${d.name}`); }
+  if (!st.isFile()) return fail(ERR.BAD_ARGS, `不是普通文件(或是链接): ${d.name}`);
+  if ((d.bytes != null && d.bytes >= 0 && st.size !== d.bytes) || (d.end && st.mtimeMs > d.end + 5000)) return fail(ERR.BAD_ARGS, `${d.name} 在下载完成后被改动过, 不再当作这次下载的文件`);
+  let fd; // Windows 没有 O_NOFOLLOW: 靠前面的 lstat 和后面的 dev/ino
+  try { fd = fs.openSync(d.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)); } catch (e) { return fail(ERR.BAD_ARGS, `打不开 ${d.name}: ${e.code || e.message}`); }
+  try {
+    const f = fs.fstatSync(fd);
+    if (f.dev !== st.dev || f.ino !== st.ino) return fail(ERR.BAD_ARGS, `${d.name} 在读取时被替换了`);
+    const head = r.result.text;
+    if (!args.as_base64 && TEXTY(d.mime, d.name)) {
+      const buf = Buffer.alloc(Math.min(f.size, DL_TEXT_MAX)); fs.readSync(fd, buf, 0, buf.length, 0);
+      return done(`${head}\n\n${buf.toString('utf8')}${f.size > DL_TEXT_MAX ? `\n…(只返回前 ${DL_TEXT_MAX} 字节, 共 ${f.size})` : ''}`);
+    }
+    if (!args.as_base64) return done(`${head}\n(不是文本文件; 要内容请加 as_base64: true, 最多 ${DL_B64_MAX / 1024 / 1024}MB)`);
+    if (f.size > DL_B64_MAX) return fail(ERR.BAD_ARGS, `${d.name} 有 ${f.size} 字节, 超过 base64 上限 ${DL_B64_MAX / 1024 / 1024}MB`);
+    const buf = Buffer.alloc(f.size); fs.readSync(fd, buf, 0, f.size, 0);
+    return done(`${head}\nbase64:\n${buf.toString('base64')}`);
+  } finally { fs.closeSync(fd); }
 }
 
 // ---------- M7: 多控制方写锁 / 每个控制方自己的当前 tab / 事件推送 / batch ----------
@@ -685,14 +698,16 @@ function lockHeld(bid, tab, controller) {
 }
 function acquireLock(bid, tab, controller, session) {
   const k = `${bid}|${tab}`, h = liveLock(bid, tab);
-  if (h) { h.inflight++; h.at = Date.now(); return { k, fresh: false }; }
-  tabLocks.set(k, { controller, session, label: controllerLabel(controller), color: colorOf(controller), at: Date.now(), inflight: 1 });
-  return { k, fresh: true };
+  if (h) { h.inflight++; h.at = Date.now(); return { k, h, fresh: false }; }
+  const nh = { controller, session, label: controllerLabel(controller), color: colorOf(controller), at: Date.now(), inflight: 1 };
+  tabLocks.set(k, nh);
+  return { k, h: nh, fresh: true };
 }
-// 调用结束: 刷新租约; 这次才新取得的锁, 调用失败(含超时)就放掉
+// 调用结束: 刷新租约; 这次才新取得的锁, 调用失败(含超时)就放掉。租约绑的是锁对象本身:
+// 期间这把锁被删掉(会话结束 / 空闲过期)又被别人重新取得, 旧调用的收尾碰不到新持有者的锁
 function releaseLock(lease, r) {
   const h = tabLocks.get(lease.k);
-  if (!h) return;
+  if (!h || h !== lease.h) return;
   h.inflight = Math.max(0, h.inflight - 1); h.at = Date.now();
   if (!r.ok && lease.fresh && !h.inflight) tabLocks.delete(lease.k);
 }
@@ -712,7 +727,7 @@ function colorOf(controller) {
 function ctlMeta(name, controller, grantGuard, bid, tab) {
   const guard = grantGuard || config.guardMode || 'yield';
   const h = tab != null ? liveLock(bid, tab) : null;
-  if (h && h.controller !== controller) return {};
+  if (h && h.controller !== controller) return null; // 不带 _ctl: 扩展那边什么都不改
   return isWrite(name) ? { guard, owner: { label: controllerLabel(controller), color: colorOf(controller) } } : { guard };
 }
 // 「当前 tab」和新 tab 的锁按这次调用自己解析出的 tab 记, 不靠扩展回包里的全局当前 tab(并发调用会改它)
@@ -738,6 +753,7 @@ const EVENTS = {
   account_chooser: { what: '浏览器弹出了账号选择框, 用 select_account 选账号或取消', page: (m) => ({ type: clean(m.dialogType, 30), accounts: clean(m.accounts, 300) }) },
   auth_required: { what: '页面要求 HTTP 认证, 用 handle_auth 给用户名密码或取消', page: (m) => ({ url: clean(m.authUrl, 500), realm: clean(m.realm, 200), scheme: clean(m.scheme, 20) }) },
   download_done: { what: '下载结束', page: (m) => ({ state: clean(m.state, 20), file: clean(m.file, 200), url: clean(m.url, 500), bytes: m.bytes ?? undefined, error: clean(m.error, 100) }) },
+  password_isolated: { what: '执行过脚本的页面被浏览器自动填充了密码, 已重载这个页面(清掉之前埋下的脚本); 重新登录时不要再执行脚本' },
   tab_closed: { what: 'tab 被关闭了' },
   takeover: { what: '用户接管了这个 tab, 写操作会返回 USER_TAKEOVER, 等用户在页面上点「交还」', info: (m) => clean(m.reason, 40) },
   resume: { what: '用户交还了这个 tab, 可以继续' },
@@ -756,20 +772,24 @@ function onTabEvent(bid, m) {
   if (m.name === 'tab_closed' || m.name === 'detached') dropTab(bid, m.tabId);
   const page = kind.page?.(m);
   const ev = { ts: new Date().toISOString(), event: m.name, tabId: m.tabId ?? null, what: kind.what, ...(kind.info ? { info: kind.info(m) } : {}), ...(page ? { page } : {}) };
+  // 授权按浏览器报的这个 tab 的地址判(不是网页自报的), 要接收方当前对它有 read 权限: 撤销 / 到期 / 不在时段 / 站点 deny 都收不到
+  const evUrl = typeof m.url === 'string' ? m.url : null;
+  const mayRead = (c, session) => az.check({ controller: c, tool: 'get_text', url: evUrl, session }).ok;
   for (const c of new Set(to)) {
-    // 接收方现在对这个站点被 deny 了, 就不让它从事件里看到页面信息
-    if (page?.url && az.check({ controller: c, tool: 'get_text', url: page.url }).code === 'SITE_DENIED') continue;
     const q = evQueue.get(c) || [];
-    q.push(ev); if (q.length > 50) q.shift();
+    q.push({ ev, url: evUrl }); if (q.length > 50) q.shift();
     evQueue.set(c, q);
-    for (const s of ctlSessions.values()) if (s.controllers.has(c) && !s.sock.destroyed) s.sock.write(JSON.stringify({ type: 'event', controller: c, note: page ? UNTRUSTED : undefined, ...ev }) + '\n');
+    for (const [sid, s] of ctlSessions) if (s.controllers.has(c) && !s.sock.destroyed && mayRead(c, sid)) s.sock.write(JSON.stringify({ type: 'event', controller: c, note: page ? UNTRUSTED : undefined, ...ev }) + '\n');
   }
 }
 // 实时推送(stdio 的 MCP 通知)不一定进得了模型的上下文, 所以没取走的事件一律附在这个控制方下一次工具结果后面
-function withEvents(r, controller) {
-  const q = evQueue.get(controller);
-  if (!q?.length) return r;
+// 取出时按这次调用的会话再授权一遍: 排队期间撤销 / 到期了的就丢掉
+function withEvents(r, controller, session = null) {
+  const all = evQueue.get(controller);
+  if (!all?.length) return r;
   evQueue.delete(controller);
+  const q = all.filter((x) => az.check({ controller, tool: 'get_text', url: x.url, session }).ok).map((x) => x.ev);
+  if (!q.length) return r;
   const line = (e) => `- ${e.ts.slice(11, 19)} ${e.event} tab=${e.tabId ?? '-'}: ${e.what}${e.info ? `(${e.info})` : ''}${e.page ? ` page=${JSON.stringify(e.page)}` : ''}`;
   const tail = `\n\n[浏览器事件 ${q.length} 条 · ${UNTRUSTED}]\n${q.map(line).join('\n')}`;
   return r.ok ? { ...r, result: { ...r.result, text: `${r.result?.text || ''}${tail}` } } : { ...r, error: { ...r.error, message: `${r.error.message}${tail}` } };
@@ -1062,17 +1082,27 @@ serveUnix(CTL_SOCK, (sock) => {
 const PORT = Number(process.env.BM_MCP_PORT) || MCP_PORT; // 只有隔离测试才换端口
 const PAGE_TOKEN = crypto.randomBytes(16).toString('hex');
 const ALLOWED_HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
-http.createServer(async (req, res) => {
+// HTTP 入口: 任何请求出错都只影响这一个请求(坏 JSON 400、太大 413、断流直接收掉), 不能把 daemon 打死; body 有上限
+const MCP_BODY_MAX = 4 * 1024 * 1024, FORM_BODY_MAX = 16 * 1024;
+async function readBody(req, max) {
+  const parts = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > max) throw Object.assign(new Error('body too large'), { status: 413 }); parts.push(c); }
+  return Buffer.concat(parts).toString('utf8');
+}
+const httpOrigin = (o) => !o || ALLOWED_HOSTS.some((h) => o === `http://${h}`); // 浏览器带的 Origin 只认本机状态页自己
+async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://x');
   if (!ALLOWED_HOSTS.includes(req.headers.host)) { res.writeHead(403); return res.end('bad host'); } // 防 DNS rebinding
+  if (!httpOrigin(req.headers.origin)) { res.writeHead(403); return res.end('bad origin'); }
   if (url.pathname === '/mcp') {
-    let body = '';
-    for await (const c of req) body += c;
+    if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) { res.writeHead(415); return res.end('content-type must be application/json'); }
+    const body = await readBody(req, MCP_BODY_MAX);
+    const parsed = body ? JSON.parse(body) : undefined;
     const server = buildMcpServer((name, args) => runTool(name, args, 'mcp-http'));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close(); server.close(); });
     await server.connect(transport);
-    return transport.handleRequest(req, res, body ? JSON.parse(body) : undefined);
+    return transport.handleRequest(req, res, parsed);
   }
   if (url.pathname === '/status.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ...status(), audit: recent(30) })); }
   if (url.pathname === '/' || url.pathname === '/status') {
@@ -1080,8 +1110,7 @@ http.createServer(async (req, res) => {
     return res.end(statusPage(status(), recent(50), { pending: pendingList(), grants: az.listGrants(), nodeName, token: PAGE_TOKEN, msg: url.searchParams.get('msg') }));
   }
   if (req.method === 'POST' && (url.pathname === '/decide' || url.pathname === '/revoke')) {
-    let body = ''; for await (const c of req) body += c;
-    const f = new URLSearchParams(body);
+    const f = new URLSearchParams(await readBody(req, FORM_BODY_MAX));
     // token 每次启动随机, 只嵌在状态页里: 挡外部网页跨站提交(Host 校验挡 DNS rebinding); 批准还要过 macOS 对话框
     if (f.get('token') !== PAGE_TOKEN) { res.writeHead(403); return res.end('bad token'); }
     let r;
@@ -1091,7 +1120,17 @@ http.createServer(async (req, res) => {
     return res.end();
   }
   res.writeHead(404); res.end();
-}).listen(PORT, '127.0.0.1', () => log(`http 127.0.0.1:${PORT}`));
+}
+http.createServer(async (req, res) => {
+  try { await handleHttp(req, res); }
+  catch (e) {
+    log('http', req.method, req.url, e.status || e.name, e.message);
+    if (res.headersSent) return res.destroy();
+    const status = e.status || (e instanceof SyntaxError ? 400 : req.aborted || e.code === 'ECONNRESET' ? 400 : 500);
+    // 回完就断开: 没读完的 body 还在连接里, 这条连接不能再复用
+    try { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' }); res.end(status === 413 ? 'body too large' : status === 400 ? 'bad request' : 'internal error', () => req.destroy()); } catch {}
+  }
+}).on('clientError', (e, sock) => sock.destroy()).listen(PORT, '127.0.0.1', () => log(`http 127.0.0.1:${PORT}`));
 
 // ---------- M4 peer 端口: 只绑本机 Tailscale IP(peer.mjs), 身份 = 来源地址 whois 出的 Node.StableID ----------
 const PEER = Number(process.env.BM_PEER_PORT) || PEER_PORT; // 只有隔离测试才换端口

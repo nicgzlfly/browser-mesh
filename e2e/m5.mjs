@@ -77,7 +77,7 @@ const n0 = await get('content.notifications', { url: `${site}/` });
 r = await S.tool('permission_grant', { origin: site, permissions: ['notifications', 'location'], setting: 'allow', ...BR });
 expect('授予通知 + 定位', r.ok, txt(r).replace(/\n/g, ' | '));
 expect('读回 notifications = allow', /"allow"/.test(await get('content.notifications', { url: `${site}/` })));
-await S.tool('tab_new', { url: `${site}/form.html`, ...BR });
+await S.tool('tab_new', { url: `${site}/plain.html`, ...BR }); // 有密码框的页面不让执行脚本
 r = await S.tool('evaluate', { expression: 'Notification.permission', ...BR });
 expect('页面里 Notification.permission = granted', r.ok && /granted/.test(txt(r)), txt(r));
 await S.tool('settings_rollback', {}); await S.tool('settings_rollback', {});

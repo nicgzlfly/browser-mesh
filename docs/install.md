@@ -42,6 +42,14 @@ Environment overrides:
 After installing, load the extension: `chrome://extensions` → **Developer mode** → **Load unpacked** → `packages/extension`. The extension ID is fixed by the `key` in its manifest, so the Native Messaging manifest keeps working across reloads. If you fork the project and want a different ID, replace `key` in `packages/extension/manifest.json` and re-run `install.sh`.
 
 
+### Setup page in the extension
+
+If the extension cannot reach a daemon — nothing is installed, or the daemon is not running — it opens a setup page (`onboarding.html`) once per browser session: the install commands for your operating system with a copy button, a checklist (Node.js ≥ 22.13, git / npm, Chrome version and location; Windows Hello on Windows, a graphical session on Linux), and the connection status, which turns into the next steps as soon as the daemon answers. It tells apart "not installed" (no native messaging host registered), "installed but the host exits" and "installed but the daemon is not running", and shows the matching command. A Chrome extension cannot run programs or register a native messaging host, so the page only shows commands; it never downloads or runs anything. It does not open again after the first successful connection, or if you tick *don't open automatically* (for example when you only receive remote support). The popup has a *Setup guide…* button while disconnected.
+
+### Not yet available
+
+A signed installer, an npm package and a Chrome Web Store listing would make installation one step, but they involve paid signing certificates and publishing under an account, so they are planned rather than provided. Until then, install from a clone as above.
+
 ## Linux
 
 ```bash
@@ -235,7 +243,7 @@ node packages/daemon/cli.mjs status | stop | resume | audit [n]
                              support-open [upnp|natpmp|lan|local|external] | support-join <code> [name] | support-status | support-end <id> | support-close
 ```
 
-`stop` is the emergency stop. `resume`, `grant`, `approve`, `site-add … allow`, `site-rm`, enabling `allowDailyLifecycle` or `allowClipboard`, adding `systemDirs` and disabling presets all pop up a macOS confirmation dialog. `policy-export` writes the staged enterprise policies to a directory for a human to install ([settings.md](settings.md)). `quiet` applies the fewer-pop-ups preset to a dedicated profile ([settings.md](settings.md#fewer-pop-ups-for-unattended-profiles)).
+`stop` is the emergency stop. `resume`, `grant`, `approve`, `site-add … allow`, `site-rm`, enabling `allowDailyLifecycle` or `allowClipboard`, adding `systemDirs` and disabling presets all ask for confirmation on the host (a native dialog on macOS, Windows Hello on Windows). `policy-export` writes the staged enterprise policies to a directory for a human to install ([settings.md](settings.md)). `quiet` applies the fewer-pop-ups preset to a dedicated profile ([settings.md](settings.md#fewer-pop-ups-for-unattended-profiles)).
 
 Status page: <http://127.0.0.1:47801/status> — connected browsers, pending requests (approve / deny), grants (revoke), recent audit entries.
 

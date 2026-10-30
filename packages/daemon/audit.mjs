@@ -12,17 +12,24 @@ export function openAudit(file = DB) {
   return db;
 }
 
-// 输入内容可能是密码, 只记长度; 代码只留开头
-export function summarizeArgs(args = {}) {
+// 输入内容可能是密码, 只记长度; 代码只留开头。嵌套的(batch 的每一步、未知的对象 / 数组)逐层按同样规则处理, 不原样透传
+const SECRET = new Set(['text', 'value', 'prompt_text', 'content', 'password']);
+const clip = (v) => (typeof v === 'string' && v.length > 200 ? v.slice(0, 200) + '…' : v);
+function summarize(args, depth = 0) {
+  if (!args || typeof args !== 'object') return clip(args);
+  if (depth > 5) return '<…>';
+  if (Array.isArray(args)) return args.map((x) => summarize(x, depth + 1));
   const out = {};
   for (const [k, v] of Object.entries(args)) {
-    if (k === 'text' || k === 'value' || k === 'prompt_text' || k === 'content' || k === 'password') out[k] = `<${String(v).length} 字符>`;
+    if (SECRET.has(k)) out[k] = `<${String(v ?? '').length} 字符>`;
     else if (k === 'files' && Array.isArray(v)) out[k] = v.map((f) => (f?.path != null ? { path: String(f.path) } : { name: String(f?.name ?? ''), bytes: Math.floor((String(f?.content_base64 ?? f?.data ?? '').length * 3) / 4) }));
-    else if (k === 'fields' && Array.isArray(v)) out[k] = v.map((f) => ({ ref: f.ref, value: typeof f.value === 'boolean' ? f.value : `<${String(f.value ?? '').length} 字符>` }));
-    else if (typeof v === 'string' && v.length > 200) out[k] = v.slice(0, 200) + '…';
-    else out[k] = v;
+    else if (k === 'fields' && Array.isArray(v)) out[k] = v.map((f) => ({ ref: clip(f?.ref), value: typeof f?.value === 'boolean' ? f.value : `<${String(f?.value ?? '').length} 字符>` }));
+    else out[k] = summarize(v, depth + 1);
   }
-  return JSON.stringify(out);
+  return out;
+}
+export function summarizeArgs(args = {}) {
+  return JSON.stringify(summarize(args));
 }
 
 // 写审计不能因为字段类型不对抛错(否则调用方的异常路径会把审计吞掉, 甚至打死 daemon)

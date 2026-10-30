@@ -1,10 +1,71 @@
 # Browser Mesh
 
-让 AI agent 通过 MCP 操作真实的 Chrome（你的日常 profile，或者一个专用 profile）：控制过程可见、权限按 scope 授予、站点策略可配、有急停，所有提升权限的操作都要人确认。
+**浏览器层面的 Computer Use：** 让 AI agent 在真实的 Chrome 里干活——就是你已经登录的那个，或者单独的一个——每个网站、每项权限都由你掌控。
 
 [English](README.md)
 
-> **状态：** 早期版本（0.1.0）。宿主支持 macOS、Linux 和 Windows（Windows 属于预览：核心宿主功能已在一台真实 Windows 笔记本上跑通），见下表和 [docs/install.md](docs/install.md#windows)。已支持基于 Tailscale 的跨设备控制（[docs/networking.md](docs/networking.md)），测过单机双实例和 Mac 控制 Windows 宿主。任何设备也可以只装[控制端](docs/networking.md#controlling-from-windows--linux)来控制宿主上的浏览器。
+1. **浏览器层面的 Computer Use。** agent 不只读写网页内容，还能处理 Chrome 自身的界面——「保存密码」气泡、网站权限请求、下载、HTTP 登录框、账号选择——就在你平时用、已登录的 Chrome 里。因为只管浏览器，控制比通用 computer use 更细：按网站和 scope 授权，提升权限要人确认，一键急停，本地审计日志，已保存的密码 agent 能用但看不到。
+2. **跨设备的浏览器组网。** Tailscale 网络里任一设备上的 agent 可以控制另一台设备的浏览器。设备身份用 `tailscale whois` 认，授权按设备给，设备第一次接入要被控端的主人批准。
+3. **远程协助（一步步演示给对方看）。** 对方只装扩展：端到端加密的中继只在协助期间在你电脑上打开，对方全程看得见，危险步骤由对方自己确认，会话有时限。
+
+> **状态：** 早期版本（0.1.1）。宿主支持 macOS、Linux 和 Windows（Windows 属于预览：核心宿主功能已在一台真实 Windows 笔记本上跑通），见下表和 [docs/install.md](docs/install.md#windows)。已支持基于 Tailscale 的跨设备控制（[docs/networking.md](docs/networking.md)），测过单机双实例和 Mac 控制 Windows 宿主。任何设备也可以只装[控制端](docs/networking.md#controlling-from-windows--linux)来控制宿主上的浏览器。
+
+## 工作原理
+
+**① 同一台电脑。** 每次工具调用在到达浏览器之前都在 daemon 里过同样几道检查；提升权限的操作还要人在宿主上确认——agent 自己答不了这个确认。
+
+```mermaid
+flowchart LR
+  agent["AI agent<br/>Claude Code、Codex 等"]
+  subgraph host["宿主电脑"]
+    daemon["daemon<br/>🛑 急停<br/>🔑 授权与 scope<br/>🌐 站点策略<br/>📝 审计日志"]
+    confirm["✋ 人工确认<br/>macOS 对话框 · Windows Hello · zenity / kdialog"]
+    helper["界面助手（可选）<br/>Chrome 自身的气泡和提示"]
+    stub["Native Messaging 程序"]
+    subgraph chrome["Chrome"]
+      ext["Browser Mesh 扩展<br/>chrome.debugger"]
+      tabs["你的 tab"]
+    end
+  end
+  agent -- "MCP：stdio，或 127.0.0.1 上的 HTTP" --> daemon
+  daemon <--> stub <--> ext --> tabs
+  daemon -- "提升权限" --> confirm
+  daemon --> helper -.-> chrome
+  daemon -. "专用 profile：经 --remote-debugging-pipe<br/>启动 / 关闭" .-> chrome
+```
+
+**② 跨设备。** 控制端只需要一个很小的控制端程序（或完整安装）；每台设备能做什么由被控端决定。
+
+```mermaid
+flowchart LR
+  subgraph laptop["另一台设备"]
+    a2["AI agent"] -- "MCP" --> m2["mesh-client"]
+  end
+  subgraph home["宿主电脑"]
+    d2["daemon<br/>🔍 设备身份 = tailscale whois<br/>✋ 第一次接入要批准<br/>🔑 授权按设备<br/>🛑 急停 · 📝 审计"]
+    c2["Chrome"]
+  end
+  m2 -- "只走 Tailscale，端口 47800" --> d2 --> c2
+```
+
+**③ 远程协助。** 对方电脑上除了扩展什么都不装，中继只看得到密文。
+
+```mermaid
+flowchart LR
+  subgraph you["你的电脑"]
+    a3["你的 agent"] --> d3["你的 daemon"]
+    r3["中继<br/>只在协助期间打开<br/>只转发密文"]
+  end
+  subgraph them["对方的电脑"]
+    e3["只装扩展<br/>✋ 电话里核对校验码<br/>✋ 对方点「允许」· 危险步骤自己确认<br/>⏱ 有时限 · 🛑 随时停止"]
+    c3["对方的 Chrome"]
+  end
+  d3 -- "端到端加密" --> r3
+  e3 -- "端到端加密" --> r3
+  e3 --> c3
+```
+
+详见（英文）：[架构](docs/architecture.md)、[跨设备](docs/networking.md)、[远程协助](docs/remote-support.md)、[安全模型](docs/security.md)。
 
 ## 平台与验证情况
 
@@ -36,7 +97,7 @@
 
 ## 快速开始
 
-需要：macOS、Google Chrome、Node.js ≥ 22.13。
+需要：Google Chrome、Node.js ≥ 22.13、npm，以及受支持宿主上的交互式桌面会话。下面的安装脚本是 **macOS** 的；**Linux** 上 `npm install` 后用 `node scripts/install.mjs --chrome`，**Windows（预览）** 上在 PowerShell 里用 `node scripts\install.mjs --chrome`。详见[安装文档](docs/install.md)。
 
 ```bash
 git clone <本仓库> browser-mesh && cd browser-mesh
@@ -75,6 +136,8 @@ scripts/uninstall.sh --purge   # 全部删除
 ```
 
 扩展请在 `chrome://extensions` 里手动移除。
+
+Linux 和 Windows 上用 `node scripts/uninstall.mjs`（Windows 可写反斜杠），`--purge` 同样会删除运行数据，需要的先备份。
 
 ## 许可
 

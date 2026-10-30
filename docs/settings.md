@@ -60,16 +60,16 @@ node packages/daemon/cli.mjs policy-export ~/Desktop/chrome-policy
 
 `APPLY.txt` in the same directory repeats these steps. Restart Chrome afterwards and check `chrome://policy`. The daemon never runs `sudo`, never writes `/Library/Managed Preferences` and never calls `defaults` on system domains.
 
-## System access (macOS)
+## System access
 
 | Tool | Off until | |
 |---|---|---|
 | `system_file_read` / `system_file_write` | you open directories: `cli.mjs config systemDirs /path/a,/path/b` | Paths are resolved with symlinks followed and must stay inside an opened directory; writing through a symlink is refused. Reads are capped at 5 MB. |
 | `system_clipboard` | `cli.mjs config allowClipboard true` | plain text |
-| `system_screenshot` | macOS grants Screen Recording to the daemon's `node` | see below |
+| `system_screenshot` | macOS: Screen Recording granted to the daemon's `node`; Linux: a desktop session and a capture tool ([install.md](install.md#linux)); Windows: a desktop session | see below |
 
 Opening a directory or the clipboard is a privilege increase and shows the confirmation dialog; closing them does not. File contents, clipboard text and screenshots are never written to the audit log (only their length).
 
-**Screen Recording.** Before capturing, the daemon calls `CGPreflightScreenCaptureAccess`, which only checks and never prompts. Without the permission the tool returns `NO_PERMISSION` with instructions: System Settings → Privacy & Security → Screen & System Audio Recording → enable the `node` binary that runs the daemon, then restart the daemon. Browser Mesh never triggers the system permission prompt itself. The capture is written to a random file in `$BM_HOME/run/` (mode 600) and deleted as soon as it is read.
+**Screen Recording (macOS).** Before capturing, the daemon calls `CGPreflightScreenCaptureAccess`, which only checks and never prompts. Without the permission the tool returns `NO_PERMISSION` with instructions: System Settings → Privacy & Security → Screen & System Audio Recording → enable the `node` binary that runs the daemon, then restart the daemon. Browser Mesh never triggers the system permission prompt itself. The capture is written to a random file in `$BM_HOME/run/` (mode 600) and deleted as soon as it is read.
 
 Native dialogs outside the browser (print, keychain) are not covered yet.

@@ -1,6 +1,6 @@
 // MCP 工具在扩展侧的实现; 返回 {text} / {text, image:{data,mime}}
 import { ERR } from './lib/protocol.mjs';
-import { tabs, ctx, tabState, ToolError, cdp, ensureAttached, toOverlay } from './sw.js';
+import { tabs, ctx, tabState, ToolError, cdp, ensureAttached, toOverlay, isolateIfScripted } from './sw.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const withTimeout = (p, ms, fallback) => Promise.race([p, sleep(ms).then(() => fallback)]);
@@ -27,6 +27,21 @@ async function actTab(args) {
   const [id, t] = await readTab(args);
   if (t.paused) throw new ToolError(ERR.USER_TAKEOVER, '用户接管了这个 tab(agent 已暂停), 等用户在页面右下角点「交还」后再试');
   return [id, t];
+}
+
+// 页面(含同源 iframe、开放的 shadow root)里有没有密码框; 查不了的(跨源 iframe)主世界脚本本来也碰不到
+const HAS_PW_FIELD = `(() => {
+  const has = (root) => { if (root.querySelector('input[type=password]')) return true; for (const el of root.querySelectorAll('*')) if (el.shadowRoot && has(el.shadowRoot)) return true; return false; };
+  const docs = [document]; for (let i = 0; i < docs.length; i++) for (const f of docs[i].querySelectorAll('iframe, frame')) { try { if (f.contentDocument) docs.push(f.contentDocument); } catch {} }
+  return docs.some(has);
+})()`;
+const pwRefusal = () => new ToolError(ERR.PASSWORD_PROTECTED, '这个页面上有浏览器自动填充的密码, 离开这个页面之前不能执行脚本(agent 能用已存的账号登录, 但看不到密码)');
+async function pwFilled(id, t) {
+  if (t.pwAutofilled) return true;
+  if (!(await cdp(id, 'Runtime.evaluate', { expression: '!!document.querySelector("input[type=password]:autofill")', returnByValue: true })).result?.value) return false;
+  t.pwAutofilled = true;
+  isolateIfScripted(id, t);
+  return true;
 }
 
 async function pageInfo(tabId) {
@@ -443,14 +458,20 @@ export function createTools() {
     },
 
     async evaluate(args) {
-      // 能用不能看: 浏览器自动填充过密码的页面, JS 能读到明文, 离开之前不许执行脚本
-      { const [id0, t0] = await readTab(args); if (t0.pwAutofilled || (await cdp(id0, 'Runtime.evaluate', { expression: '!!document.querySelector("input[type=password]:autofill")', returnByValue: true })).result?.value) { t0.pwAutofilled = true; throw new ToolError(ERR.PASSWORD_PROTECTED, '这个页面上有浏览器自动填充的密码, 离开这个页面之前不能执行脚本(agent 能用已存的账号登录, 但看不到密码)'); } }
+      // 能用不能看: 页面脚本能读到浏览器自动填充的密码明文。所以 ① 自动填充过的页面离开之前不许执行脚本;
+      // ② 页面上有密码框就不许执行(否则脚本可以先埋好定时器 / 监听, 等自动填充后再读);
+      // ③ 执行完、返回结果前再查一次, 期间填进了密码就不返回; ④ 执行过脚本的页面后来被自动填充, sw.js 会立刻重载它(清掉埋下的脚本)
+      { const [id0, t0] = await readTab(args); if (await pwFilled(id0, t0)) throw pwRefusal(); }
       if (!args.expression) throw new ToolError(ERR.BAD_ARGS, '需要 expression');
       const [id, t] = await actTab(args);
+      if ((await cdp(id, 'Runtime.evaluate', { expression: HAS_PW_FIELD, returnByValue: true })).result?.value !== false)
+        throw new ToolError(ERR.PASSWORD_PROTECTED, '这个页面上有密码输入框, 不能执行脚本(脚本可以等浏览器自动填充后读出已保存的密码); 用 snapshot / find / click / type 等工具操作');
+      t.scripted = t.mainFrame; // 这个文档执行过 agent 的脚本
       const r = await Promise.race([
         cdp(id, 'Runtime.evaluate', { expression: args.expression, returnByValue: true, awaitPromise: true, userGesture: true }),
         new Promise((res) => t.dialogWaiters.push(() => res({ dialog: true }))),
       ]);
+      if (await pwFilled(id, t).catch(() => true)) throw pwRefusal();
       if (r.dialog) return { text: `执行中弹出了对话框${dialogNote(t)}` };
       if (r.exceptionDetails) throw new ToolError(ERR.INTERNAL, `页面 JS 异常: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
       const v = r.result.value === undefined ? r.result.description ?? 'undefined' : JSON.stringify(r.result.value, null, 1);

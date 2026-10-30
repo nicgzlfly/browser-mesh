@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser Mesh",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lets AI agents control this browser through Browser Mesh, with grants, site policies, an emergency stop and human confirmation.",
   "homepage_url": "https://github.com/nicgzlfly/browser-mesh",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2ocgpaC2LK464cmnQHk1wNNL4Su489u8Jh2FCSIIS8oG5FV9KJdo8KaUWqOlHnu36UDXxNFUMzJPq2HVOYRLRRjrInQAcjc/oI42OjfGcrl/RTcqBJNxsY4S213+5iGDUKBYGSh1f1KrrKgbC1y8bYbpdzpSESHPa82NGPdLfFJsVIwPaVk99kC/4pQDAG34497c/iNrHZEA+bql8rv8m4NOKK5OQSSiNRk9gmeLp0uv0q3xn0egF2s5qwWyuA30CnD/+19F80SW8XA9W7S1RuVvHHTHxHBQ6oDiauo5LRu6EtxJa0Yw57Q2omVvmoh3AHBtRuhHcqOvJPD8btHj4QIDAQAB",

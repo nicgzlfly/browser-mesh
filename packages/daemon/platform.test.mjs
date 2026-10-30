@@ -334,22 +334,37 @@ test('win32 登录任务: 交互式令牌 + 普通权限 + 登录触发 + 失败
 
 test('win32 停登录任务: /End 之后按 .cmd 包装精确结束残留的 cmd 和它的直接子进程; 不碰别的 node / 孙进程(专用 Chrome)', async () => {
   const d = tmp();
-  const table = [
-    '100\t1\tconhost.exe\tconhost.exe --headless cmd.exe /c "' + path.join(d, 'bin', 'browsermesh-daemon.cmd') + '"',
-    '101\t100\tcmd.exe\tC:\\Windows\\system32\\cmd.exe /c "' + path.join(d, 'BIN', 'BrowserMesh-Daemon.cmd') + '"', // 大小写不同也认
-    '102\t101\tnode.exe\t"C:\\n\\node.exe" "C:\\r\\daemon.mjs"',
-    '103\t102\tchrome.exe\t"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=p1',
-    '200\t1\tcmd.exe\tcmd.exe /c "C:\\other\\bin\\browsermesh-daemon.cmd"',
-    '201\t200\tnode.exe\t"C:\\n\\node.exe" "C:\\r\\daemon.mjs"',
-    '300\t1\tnode.exe\t"C:\\n\\node.exe" "C:\\r\\daemon.mjs"',
-  ].join('\r\n');
-  const p = await winP({ runSync: (b, a) => { if (b === 'schtasks') throw new Error('任务没在运行'); return b === 'powershell.exe' && /Win32_Process/.test(a.at(-1)) ? table : ''; } });
-  assert.deepEqual(p.service.stop('dev.bm', { bmHome: d }), [102, 101], '先子进程再包装; conhost(100)只是命令行里带路径, 不是 cmd.exe 本身也不算');
+  const W = path.join(d, 'bin', 'browsermesh-daemon.cmd');
+  const rows = [
+    [100, 1, 'conhost.exe', `conhost.exe --headless cmd.exe /c "${W}"`],
+    [101, 100, 'cmd.exe', `C:\\Windows\\system32\\cmd.exe /c "${path.join(d, 'BIN', 'BrowserMesh-Daemon.cmd')}"`], // 大小写不同也认
+    [102, 101, 'node.exe', '"C:\\n\\node.exe" "C:\\r\\daemon.mjs"'],
+    [103, 102, 'chrome.exe', '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=p1'],
+    [200, 1, 'cmd.exe', 'cmd.exe /c "C:\\other\\bin\\browsermesh-daemon.cmd"'],
+    [201, 200, 'node.exe', '"C:\\n\\node.exe" "C:\\r\\daemon.mjs"'],
+    [300, 1, 'node.exe', '"C:\\n\\node.exe" "C:\\r\\daemon.mjs"'],
+    [400, 1, 'cmd.exe', `cmd.exe /c "${W}.backup"`], // P8: 前缀相同的别的脚本
+    [401, 400, 'node.exe', 'node unrelated.mjs'],
+    [500, 1, 'cmd.exe', `cmd.exe /c "${W}" && evil`], // 参数不完全等于包装
+  ];
+  // 进程表一行: PID, 父 PID, 名字, 启动时间(Ticks), 命令行; 结束前的单个复查返回 父 PID + 启动时间
+  const fake = (born = (pid) => `T${pid}`) => (b, a) => {
+    if (b === 'schtasks') throw new Error('任务没在运行');
+    if (b !== 'powershell.exe') return '';
+    const one = a.at(-1).match(/ProcessId=(\d+)/);
+    if (one) { const r = rows.find(([pid]) => pid === Number(one[1])); return r ? `${r[1]}\t${born(r[0])}` : ''; }
+    return /Win32_Process/.test(a.at(-1)) ? rows.map(([pid, pp, n, c]) => `${pid}\t${pp}\t${n}\tT${pid}\t${c}`).join('\r\n') : '';
+  };
+  const p = await winP({ runSync: fake() });
+  assert.deepEqual(p.service.stop('dev.bm', { bmHome: d }), [102, 101], '先子进程再包装; conhost / .backup / 多带参数的都不算');
   assert.deepEqual(p.sync[0], ['schtasks', '/End', '/TN', 'BrowserMesh\\dev.bm'], '/End 失败(没在跑)不影响后面');
   assert.deepEqual(p.sync.filter(([b]) => b === 'taskkill'), [['taskkill', '/PID', '102', '/F'], ['taskkill', '/PID', '101', '/F']], '不带 /T');
+  const reused = await winP({ runSync: fake((pid) => (pid === 102 ? 'T-other' : `T${pid}`)) });
+  assert.deepEqual(reused.service.stop('dev.bm', { bmHome: d }), [101], '复查时启动时间变了(PID 被复用) → 不结束');
   const none = await winP({ runSync: (b) => { if (b === 'powershell.exe') throw new Error('powershell 不在'); return ''; } });
   assert.deepEqual(none.service.stop('dev.bm', { bmHome: d }), [], '查不到进程表 = 什么都不杀');
-  const ui = await winP({ runSync: (b, a) => (b === 'powershell.exe' && /Win32_Process/.test(a.at(-1)) ? `5\t4\tcmd.exe\tcmd.exe /c "${path.join(d, 'bin', 'browsermesh-ui-helper.cmd')}"\r\n6\t5\tBrowserMeshUIHelper.exe\tBrowserMeshUIHelper.exe --serve x\r\n${table}` : '') });
+  rows.push([5, 4, 'cmd.exe', `cmd.exe /c "${path.join(d, 'bin', 'browsermesh-ui-helper.cmd')}"`], [6, 5, 'BrowserMeshUIHelper.exe', 'BrowserMeshUIHelper.exe --serve x']);
+  const ui = await winP({ runSync: fake() });
   assert.deepEqual(ui.uiHelper.service.stop('dev.bm', { bmHome: d }), [6, 5]);
   assert.deepEqual(ui.sync[0], ['schtasks', '/End', '/TN', 'BrowserMesh\\dev.bm.ui']);
 });

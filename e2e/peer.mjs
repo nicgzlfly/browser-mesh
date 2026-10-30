@@ -84,7 +84,7 @@ const PERIOD_S = 25;
 let g = (await admin.req({ op: 'grant', by: 'e2e', spec: { controller: `tailnet:${SELF_ID}:*`, scopes: ['read', 'act'], validity_type: 'period', expires_at: new Date(Date.now() + PERIOD_S * 1000).toISOString(), approval: 'pre_approved' } }));
 expect('A 签发跨节点 period 授权(走确认门)', g.ok, g.ok && g.result.grant_id);
 const t0 = Date.now();
-r = await b1.tool('tab_new', { node: NODE_A, url: 'http://127.0.0.1:47899/form.html' });
+r = await b1.tool('tab_new', { node: NODE_A, url: 'http://127.0.0.1:47899/plain.html' }); // 有密码框的页面不让执行脚本
 expect('B → A: tab_new 打开测试页', r.ok, msg(r));
 r = await b1.tool('snapshot', { node: NODE_A, interactive_only: true });
 const ref = r.ok && r.result.text.match(/textbox[^\n]*\[ref=(e\d+)\]/)?.[1];

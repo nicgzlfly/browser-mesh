@@ -1,7 +1,7 @@
 // Browser Mesh 共享协议: daemon 与扩展共用(扩展侧由脚本复制为 packages/extension/lib/protocol.mjs)
 // 不许 import 任何东西 —— 扩展 service worker 里也要能直接跑
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 export const NM_HOST = 'dev.browsermesh'; // 缺省值; 安装时可用 BM_NM_HOST 覆盖(写进扩展的 lib/protocol.mjs 和 BM_HOME/install.json)
 export const MCP_PORT = 47801;
 export const PEER_PORT = 47800; // M4: 只绑 Tailscale IP

@@ -10,7 +10,7 @@ An agent on one device can drive a browser on another device of the same [Tailsc
 ## Requirements
 
 - Tailscale installed and signed in on both devices. The CLI is looked up in the usual install locations (macOS: `/usr/local/bin`, `/opt/homebrew/bin`, the app bundle; Windows: `%ProgramFiles%\Tailscale\tailscale.exe`; Linux: `/usr/bin`, `/usr/sbin`, `/usr/local/bin`, `/snap/bin`), then `PATH`; override with `BM_TAILSCALE`. Without it, cross-device features are disabled and calls with `node` fail with `PEER_UNAVAILABLE`; everything local keeps working.
-- The **host** (the device with the browser) runs the full install — macOS or Linux (Windows untested, see [install.md](install.md#windows)). The **controlling** device runs either the full install or just the [controller client](#controlling-from-windows--linux) (Windows, Linux, macOS).
+- The **host** (the device with the browser) runs the full install — macOS, Linux or Windows (preview, see [install.md](install.md#windows)). The **controlling** device runs either the full install or just the [controller client](#controlling-from-windows--linux) (Windows, Linux, macOS).
 
 ## Peer port
 

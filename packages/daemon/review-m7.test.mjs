@@ -19,7 +19,7 @@ function harness({ idleSec = 60, siteDenied = () => false } = {}) {
     fail: (code, message) => ({ ok: false, error: { code, message } }),
     target: () => ({ conn: { browserId: 'b' } }), authorize: () => ({ ok: true, guard: null }),
     parseController: (c) => ({ kind: 'local', agent: c }), nodeName: (x) => x, record: () => {}, summarizeArgs: () => '',
-    support: { isSupportNode: () => false }, peerIn: new Map(), B: { profileName: () => null }, // 专用 profile 才查账号选择框
+    support: { isSupportNode: () => false }, peerIn: new Map(['sA', 'sB', 'sC'].map((k) => [k, {}])), /* 测试用会话都算在线(断开用例自己删) */ B: { profileName: () => null }, // 专用 profile 才查账号选择框
     az: { check: ({ controller, url }) => (siteDenied(controller, url) ? { ok: false, code: 'SITE_DENIED' } : { ok: true }) },
     callExt: async (_c, name, args) => {
       if (name === '_target') return { ok: true, result: { url: 'https://example.test/', tabId: args.tabId ?? 1 } };
@@ -124,7 +124,7 @@ test('M7-4 事件按接收方当前的站点权限过滤: 对该站点 deny 的�
   const { ctx, sent, run } = harness({ siteDenied: (c, url) => c === 'A' && /secret\.test/.test(url || '') });
   const p = ctx.runTool('click', { tabId: 1 }, 'A', 'sA'); await tick(); sent[0].resolve(OK()); await p;
   ctx.onTabEvent('b', { name: 'nav_done', tabId: 1, title: 't', url: 'https://secret.test/' });
-  assert.equal(run("(evQueue.get('A') || []).length"), 0);
+  assert.doesNotMatch(run("JSON.stringify(withEvents({ ok: true, result: { text: 'x' } }, 'A', 'sA'))"), /secret\.test/, '取出时按当前授权过滤');
 });
 
 test('M7-5 别的控制方的读调用不改持锁方的防干扰模式', async () => {

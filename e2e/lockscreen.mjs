@@ -91,7 +91,7 @@ let dl;
 for (let i = 0; i < 30; i++) { dl = await t('download_get', { tabId, as_base64: true }); if (dl.ok) break; await sleep(200); }
 expect(`下载(点链接 → download_get, ${r.ms}ms)`, r.ok && dl.ok && /256/.test(txt(dl)), txt(dl).split('\n')[0]);
 
-r = await t('navigate', { tabId, url: 'http://localhost:47899/login.html?lock' });
+r = await t('navigate', { tabId, url: 'http://localhost:47899/plain.html?lock' });
 const snap2 = txt(await t('snapshot', { tabId }));
 const uref = snap2.split('\n').find((l) => /textbox "用户名"/.test(l))?.match(/ref=(e\d+)/)?.[1];
 r = await t('type', { tabId, ref: uref, text: 'lock-test' });
